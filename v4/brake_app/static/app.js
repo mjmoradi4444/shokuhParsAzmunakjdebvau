@@ -1,166 +1,341 @@
-/* سامانه ساده (نسخه ۴) — صفحه کارشناس: ۱) نتایج  ۲) اطلاعات روز آزمون  ۳) ثبت نهایی */
-let S = {bike: null, data: null, bikes: []};
+/* سامانه آزمون ترمز — نسخه ۴٫۱ · صفحه کارشناس (رایانه و گوشی)
+   سه کار کارشناس: ۱) دیدن نتایج  ۲) ثبت اطلاعات روز آزمون (کنار پیست با گوشی)  ۳) ثبت نهایی */
+const S = {bikes: [], bike: null, data: null, tab: "results", filter: "all", q: "", today: null,
+           track: location.pathname === "/m", local: true};
+const TABS = [["results", "نتایج", "gauge"], ["info", "اطلاعات روز آزمون", "edit"], ["lock", "ثبت نهایی", "lock"]];
+const isMobile = () => matchMedia("(max-width:860px)").matches;
+
+// ---------------------------------------------------------------- نام کارشناس
 const who = () => $("#who").value.trim();
 $("#who").value = lsGet("brake_v4_user");
-$("#who").onchange = () => { lsSet("brake_v4_user", who()); $("#who").classList.toggle("need", !who()); };
+$("#who").addEventListener("change", () => { lsSet("brake_v4_user", who()); $("#userbox").classList.toggle("need", !who()); });
 function needWho() {
   if (who()) return false;
-  $("#who").classList.add("need"); $("#who").focus();
-  toast("اول نام خودتان را در بالای صفحه (کادر «کارشناس») بنویسید", true); return true;
+  if (isMobile()) { askName(); return true; }
+  $("#userbox").classList.add("need"); $("#who").focus();
+  toast("اول نام خودتان را در کادر «کارشناس» بنویسید", true); return true;
+}
+function askName() {
+  modal(`<h3>نام شما</h3><p class="hint">هر عددی که ثبت می‌کنید با همین نام در پرونده می‌ماند.</p>
+    <input class="f" id="nm" placeholder="نام و نام خانوادگی" value="${esc(who())}" style="margin:8px 0 14px">
+    <button class="btn primary big" style="width:100%" id="nmOk">ذخیره</button>`);
+  $("#nmOk").onclick = () => { const v = $("#nm").value.trim(); if (!v) return; $("#who").value = v; lsSet("brake_v4_user", v); closeModal(); render(); };
 }
 
+// ---------------------------------------------------------------- پنجره
+function modal(html, wide) { $("#mbox").className = "box" + (wide ? " wide" : ""); $("#mbox").innerHTML = html; $("#modal").classList.add("on"); }
+function closeModal() { $("#modal").classList.remove("on"); }
+$("#modal").addEventListener("click", e => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
+
+// ---------------------------------------------------------------- مسیرها
+function go(bike, tab) {
+  location.hash = bike ? "case=" + encodeURIComponent(bike) + "&tab=" + (tab || "results") : "";
+}
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  S.bike = h.get("case"); S.tab = h.get("tab") || (S.track ? "info" : "results");
+}
+window.addEventListener("hashchange", () => { readHash(); route(); });
+
+async function route() {
+  if (S.bike) {
+    if (!S.data || S.data.bike !== S.bike) {
+      chrome(); $("#view").innerHTML = '<div class="empty">در حال خواندن فایل‌های دستگاه و محاسبه…</div>';
+      try { S.data = await api("/api/case?bike=" + encodeURIComponent(S.bike)); }
+      catch (e) { return fail(e); }
+    }
+  } else {
+    S.data = null;
+    try { await loadBikes(); } catch (e) { return fail(e); }
+  }
+  render();
+}
+function fail(e) {
+  if (e.access) return accessScreen();
+  $("#view").innerHTML = `<div class="card"><div class="alert err">${esc(e.message)}</div></div>`;
+}
+
+// ---------------------------------------------------------------- قاب: منو، نوار بالا، نوار پایین گوشی
+function chrome() {
+  const inCase = !!S.bike;
+  $("#nav").innerHTML = `
+    <a href="#" class="${!inCase ? "on" : ""}">${ICON.list}پرونده‌ها</a>
+    ${inCase ? TABS.map(([k, t, ic]) => `<a href="#case=${encodeURIComponent(S.bike)}&tab=${k}" class="${S.tab === k ? "on" : ""}" style="padding-right:30px">${ICON[ic]}${t}</a>`).join("") : ""}
+    <div style="height:10px"></div>
+    <button id="navPortal">${ICON.portal}پرکردن فرم پرتال</button>
+    <button id="navPhone">${ICON.phone}گوشی کارشناس</button>
+    <button id="navUpload">${ICON.upload}افزودن فایل آزمون</button>
+    <a href="/manager" target="_blank">${ICON.shield}صفحه مدیر</a>`;
+  $("#navPortal").onclick = portalHelp; $("#navPhone").onclick = phonePanel; $("#navUpload").onclick = uploadPanel;
+  $("#title").innerHTML = inCase ? `<bdi dir="ltr">${esc(S.bike)}</bdi>` : (S.track ? "کنار پیست" : "پرونده‌ها");
+  $("#back").innerHTML = ICON.back; $("#back").onclick = () => go(null);
+  $("#back").style.visibility = inCase ? "visible" : "hidden";
+  $("#tools").innerHTML = inCase
+    ? `<button class="btn hide-m" onclick="exp('html')">${ICON.print}نسخه چاپی</button>
+       <button class="btn hide-m" onclick="exp('xlsx')">${ICON.sheet}اکسل</button>
+       <button class="btn iconbtn" title="بروزرسانی" onclick="reload()">${ICON.refresh}</button>`
+    : `<button class="btn hide-m" onclick="uploadPanel()">${ICON.upload}افزودن فایل</button>
+       <button class="btn iconbtn" title="بروزرسانی" onclick="reload()">${ICON.refresh}</button>`;
+  $("#bottomnav").innerHTML = inCase
+    ? `<button onclick="go(null)">${ICON.list}پرونده‌ها</button>` +
+      TABS.map(([k, t, ic]) => `<button class="${S.tab === k ? "on" : ""}" onclick="go(S.bike,'${k}')">${ICON[ic]}${t === "اطلاعات روز آزمون" ? "ورود اطلاعات" : t}</button>`).join("")
+    : `<button class="on">${ICON.list}پرونده‌ها</button><button onclick="askName()">${ICON.user}${esc(who() || "نام من")}</button>`;
+  $("#userbox").classList.toggle("need", !who());
+}
+window.reload = async () => { if (S.bike) S.data = null; await route(); toast("بروزرسانی شد"); };
+window.exp = f => {
+  if (f === "html") window.open(`/api/export?fmt=html&bike=${encodeURIComponent(S.bike)}`, "_blank");
+  else location.href = `/api/export?fmt=${f}&bike=${encodeURIComponent(S.bike)}`;
+};
+function render() { chrome(); if (S.bike && S.data) renderCase(); else renderList(); window.scrollTo(0, 0); }
+
+// ---------------------------------------------------------------- فهرست پرونده‌ها
 async function loadBikes() {
   const j = await api("/api/bikes");
-  S.bikes = j.bikes;
-  $("#ver").textContent = "نسخه " + j.version;
-  $("#bikeNames").innerHTML = j.bikes.map(b => `<option value="${esc(b.name)}">`).join("");
-  $("#bikes").innerHTML = j.bikes.map(b => `
-    <button class="bike ${b.name === S.bike ? "on" : ""}" data-bike="${esc(b.name)}">
-      <div class="n"><bdi dir="ltr">${esc(b.name)}</bdi></div>
-      <div class="m">${b.runs} فایل RUN ${b.locked ? '<span class="chip ok">ثبت نهایی</span>' : (b.updated ? '<span class="chip warn">در حال تکمیل</span>' : '<span class="chip mute">جدید</span>')}</div>
-    </button>`).join("") || '<div class="hint">پوشه‌ای در TESTs نیست.</div>';
+  S.bikes = j.bikes; $("#ver").textContent = "نسخه " + j.version;
 }
-$("#bikes").addEventListener("click", e => { const b = e.target.closest("[data-bike]"); if (b) openBike(b.dataset.bike); });
+const bState = b => b.locked ? (b.status && b.status.lock_valid === false ? "bad" : "locked")
+  : !b.updated ? "new" : (b.status && b.status.ready ? "ready" : "progress");
+const STATE_FA = {new: ["جدید", "mute"], progress: ["در حال تکمیل", "warn"], ready: ["آماده ثبت نهایی", "info"],
+                  locked: ["ثبت نهایی", "ok"], bad: ["ثبت باطل‌شده", "err"]};
+function caseSteps(b) {
+  const st = b.status || {}, s = bState(b);
+  const info = st.manual_total ? (st.missing_manual ? "" : "done") : "";
+  const steps = [
+    ["فایل‌های دستگاه", b.runs ? "done" : "", `${b.runs} فایل`],
+    ["اطلاعات روز آزمون", s === "locked" ? "done" : info, st.manual_total ? `${st.manual_total - st.missing_manual} از ${st.manual_total}` : "—"],
+    ["ثبت نهایی", s === "locked" ? "done" : s === "bad" ? "bad" : "", s === "locked" ? "قفل" : "—"],
+    ["فرم پرتال", b.portal ? "done" : "", b.portal ? "ارسال شد" : "—"]];
+  const cur = steps.findIndex(x => x[1] !== "done");
+  return `<div class="steps">${steps.map((x, i) => `<div class="step ${x[1]} ${i === cur && !x[1] ? "cur" : ""}">
+    <div class="c">${x[1] === "done" ? ICON.check.replace("<svg", '<svg width="16" height="16"') : i + 1}</div>
+    <div class="t">${x[0]}</div><div class="s num">${esc(x[2])}</div></div>`).join("")}</div>`;
+}
+function renderList() {
+  const bikes = S.bikes, cnt = k => bikes.filter(b => bState(b) === k).length;
+  const stat = (l, v, dot) => `<div class="stat ${v ? "hot" : "zero"}"><div class="l">${l}${dot && v ? '<span class="dot"></span>' : ""}</div><div class="v num">${v}</div></div>`;
+  const shown = bikes.filter(b => (S.filter === "all" || bState(b) === S.filter) && (!S.q || b.name.toLowerCase().includes(S.q.toLowerCase())));
+  $("#view").innerHTML = `
+    ${!who() ? `<div class="alert warn">${ICON.user}<div>نام خودتان را بنویسید تا ورودی‌ها به نام شما ثبت شود.</div><div class="sp"></div>
+      <button class="btn small" onclick="${isMobile() ? "askName()" : "$('#who').focus()"}">نوشتن نام</button></div>` : ""}
+    <div class="card">
+      <div class="card-h"><h2>وضعیت پرونده‌ها</h2><div class="sp"></div><span class="hint">${bikes.length} موتورسیکلت در پوشه TESTs</span></div>
+      <div class="stats">${stat("جدید", cnt("new"))}${stat("در حال تکمیل", cnt("progress"), 1)}${stat("آماده ثبت نهایی", cnt("ready"), 1)}${stat("ثبت نهایی", cnt("locked"))}</div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 14px">
+      <div class="pills">${[["all", "همه"], ["progress", "در حال تکمیل"], ["ready", "آماده ثبت"], ["new", "جدید"], ["locked", "ثبت نهایی"]]
+        .map(([k, t]) => `<button class="pill ${S.filter === k ? "on" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
+      <div style="flex:1"></div>
+      <input class="search" id="q" placeholder="جستجوی موتورسیکلت…" value="${esc(S.q)}">
+    </div>
+    <div class="cases">${shown.map(b => {
+      const [t, c] = STATE_FA[bState(b)];
+      return `<div class="case" data-bike="${esc(b.name)}">
+        <div class="row1"><span class="name"><bdi dir="ltr">${esc(b.name)}</bdi></span><span class="chip ${c}">${t}</span>
+          ${b.overrides ? `<span class="chip warn">${b.overrides} انتخاب دستی</span>` : ""}
+          <div style="flex:1"></div><span class="meta num">${esc((b.updated || "").replace("T", " · ").slice(0, 18))}</span></div>
+        ${caseSteps(b)}</div>`;
+    }).join("") || '<div class="empty">موردی پیدا نشد.</div>'}</div>`;
+  document.querySelectorAll("[data-f]").forEach(x => x.onclick = () => { S.filter = x.dataset.f; renderList(); });
+  $("#q").oninput = e => { S.q = e.target.value; const p = e.target.selectionStart; renderList(); $("#q").focus(); $("#q").setSelectionRange(p, p); };
+  document.querySelectorAll("[data-bike]").forEach(x => x.onclick = () => go(x.dataset.bike, S.track ? "info" : null));
+}
 
-async function openBike(bike) {
-  S.bike = bike;
-  $("#main").innerHTML = '<div class="empty">در حال خواندن فایل‌های RUN و محاسبه…</div>';
-  document.querySelectorAll(".bike").forEach(x => x.classList.toggle("on", x.dataset.bike === bike));
-  try { S.data = await api("/api/case?bike=" + encodeURIComponent(bike)); render(); }
-  catch (e) { $("#main").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+// ---------------------------------------------------------------- پرونده
+const F = key => (S.data.result.fields.find(f => f.key === key) || {});
+const V = key => F(key).value;
+const verdict = v => v === "تایید" ? '<span class="chip ok">قبول</span>' : v === "مردود" ? '<span class="chip err">مردود</span>' : v === "کاربرد ندارد" ? '<span class="chip mute">انجام نشده</span>' : '<span class="chip mute">—</span>';
+const naKey = g => g === "type0" ? "comb" : g;
+const manualFields = () => S.data.result.fields.filter(f => f.source === "ورود دستی");
+
+function caseHeader() {
+  const r = S.data.result, lk = r.locked;
+  const miss = manualFields().filter(f => f.status === "missing").length;
+  const [t, c] = r.lock_valid ? ["ثبت نهایی شده", "ok"] : lk ? ["ثبت نهایی باطل شده", "err"] : r.ready ? ["آماده ثبت نهایی", "info"] : ["نیازمند تکمیل", "warn"];
+  const ok1 = r.integrity.every(x => x.ok);
+  const steps = [["results", "نتایج از فایل‌ها", ok1 ? "done" : "bad", ok1 ? "کنترل‌ها سالم" : "نیازمند بررسی"],
+                 ["info", "اطلاعات روز آزمون", miss ? "" : "done", miss ? `${miss} مورد خالی` : "کامل"],
+                 ["lock", "ثبت نهایی", r.lock_valid ? "done" : lk ? "bad" : "", r.lock_valid ? "قفل شد" : r.ready ? "آماده" : "—"],
+                 ["lock", "فرم پرتال", (S.data.case.portal_reports || []).length ? "done" : "", (S.data.case.portal_reports || []).length ? "ارسال شد" : "—"]];
+  return `<div class="card">
+    <div class="card-h" style="margin-bottom:4px"><h2><bdi dir="ltr">${esc(S.bike)}</bdi></h2><span class="chip ${c}">${t}</span><div class="sp"></div>
+      <span class="hint">${Object.keys(S.data.files).length} فایل دستگاه</span></div>
+    <div class="steps">${steps.map(([k, tt, st, sub], i) => `<div class="step ${st} ${S.tab === k && i < 3 && st !== "done" && st !== "bad" ? "cur" : ""}" data-go="${k}">
+      <div class="c">${st === "done" ? ICON.check.replace("<svg", '<svg width="16" height="16"') : i + 1}</div><div class="t">${tt}</div><div class="s">${sub}</div></div>`).join("")}</div>
+  </div>`;
+}
+function renderCase() {
+  const body = S.tab === "info" ? tabInfo() : S.tab === "lock" ? tabLock() : tabResults();
+  $("#view").innerHTML = caseHeader() + `<div class="pills hide-m-tabs" style="margin:0 0 14px">${TABS.map(([k, t]) =>
+    `<button class="pill ${S.tab === k ? "on" : ""}" data-tab="${k}">${t}</button>`).join("")}</div>` + body;
+  document.querySelectorAll("[data-tab],[data-go]").forEach(x => x.onclick = () => go(S.bike, x.dataset.tab || x.dataset.go));
+  bindCase();
 }
 async function post(path, body) {
-  try { S.data = await api(path, Object.assign({bike: S.bike, user: who()}, body)); render(); loadBikes().catch(() => {}); return true; }
+  try { S.data = await api(path, Object.assign({bike: S.bike, user: who()}, body)); render(); return true; }
   catch (e) { toast(e.message, true); return false; }
 }
 
-// ---------------------------------------------------------------- صفحه پرونده
-function render() {
-  const d = S.data, r = d.result, lk = r.locked;
-  const errs = r.issues.filter(i => i.level === "error");
-  const status = r.lock_valid ? '<span class="chip ok">ثبت نهایی شده</span>'
-    : lk ? '<span class="chip err">ثبت نهایی باطل شده</span>'
-    : r.ready ? '<span class="chip warn">آماده ثبت نهایی</span>' : '<span class="chip err">نیازمند تکمیل</span>';
-  $("#main").innerHTML = `
-  <div class="card casehead">
-    <h2><bdi dir="ltr">${esc(d.bike)}</bdi></h2> ${status}
-    <div style="flex:1"></div>
-    <button class="btn" onclick="exp('html')">نسخه چاپی</button>
-    <button class="btn" onclick="exp('xlsx')">اکسل</button>
-  </div>
-  ${stepResults()}
-  ${stepManual()}
-  ${stepLock(errs)}`;
-  bind();
-}
-const F = key => (S.data.result.fields.find(f => f.key === key) || {});
-const V = key => F(key).value;
-const verdict = v => v === "تایید" ? '<span class="chip ok">قبول</span>' : v === "مردود" ? '<span class="chip err">مردود</span>' : '<span class="chip mute">—</span>';
-const naKey = g => g === "type0" ? "comb" : g;
-
-function stepResults() {
+// ---------- ۱) نتایج
+function tabResults() {
   const d = S.data, r = d.result, na = d.case.na || {}, locked = !!r.locked;
+  const errs = r.issues.filter(i => i.level === "error");
   const groups = {};
   for (const s of d.slots) (groups[s.group] ||= []).push(s);
-  const integ = r.integrity.map(c => `<div class="check ${c.ok ? "ok" : "no"}"><b>${c.ok ? "✔" : "✘"} ${esc(c.name)}</b>${esc(c.text)}</div>`).join("");
-  const grpRes = g => g === "type0" ? "" : verdict(V(g + "_res"));
+  const td = (l, v, cls = "num") => `<td class="${cls}" data-l="${l}">${v}</td>`;
   const rows = Object.entries(groups).map(([g, slots]) => {
     const skip = g !== "type0" && na[g];
-    const head = `<tr class="g"><td colspan="9">${esc(d.groups[g])} ${skip ? '<span class="chip mute">انجام نشده</span>' : grpRes(g)}
-      ${locked ? "" : `<label class="hint" style="float:left;font-weight:400"><input type="checkbox" data-na="${naKey(g)}" ${na[naKey(g)] ? "checked" : ""}>
-      ${g === "type0" ? "ترمزگیری همزمان انجام نشده" : "این آزمون انجام نشده"}</label>`}</td></tr>`;
-    if (skip) return head;
-    return head + slots.map(s => {
-      if (s.brake === "combined" && na.comb) return `<tr class="na"><td>${esc(s.label.split("— ").pop())}</td><td colspan="8">انجام نشده</td></tr>`;
-      const a = s.assign, k = s.key;
+    const head = `<div class="group-h"><b>${esc(d.groups[g])}</b>${g !== "type0" ? (skip ? '<span class="chip mute">انجام نشده</span>' : verdict(V(g + "_res"))) : ""}
+      <div class="sp"></div>${locked ? "" : `<label class="na-toggle"><input type="checkbox" data-na="${naKey(g)}" ${na[naKey(g)] ? "checked" : ""}>
+      ${g === "type0" ? "ترمزگیری همزمان انجام نشده" : "این آزمون انجام نشده"}</label>`}</div>`;
+    if (skip) return `<div class="group">${head}</div>`;
+    const body = slots.map(s => {
       const name = esc(s.label.split("— ").slice(1).join("— ") || s.label);
-      if (!a) return `<tr><td>${name}</td><td colspan="7"><span class="chip err">توقف معتبری در فایل‌ها پیدا نشد</span>
-        <span class="hint">فایل این آزمون را اضافه کنید یا اگر انجام نشده، تیک «انجام نشده» را بزنید.</span></td>
-        <td>${locked ? "" : `<button class="linkbtn" data-ov="${k}">انتخاب دستی</button>`}</td></tr>`;
-      return `<tr class="${a.auto ? "" : "ov"}"><td>${name}${a.auto ? "" : '<div><span class="chip warn">انتخاب دستی کارشناس</span></div>'}</td>
+      if (s.brake === "combined" && na.comb) return `<tr><td class="name" data-l="">${name}</td><td colspan="8" class="muted">انجام نشده</td></tr>`;
+      const a = s.assign, k = s.key;
+      if (!a) return `<tr><td class="name">${name}</td><td colspan="7" class="act"><span class="chip err">توقف معتبری در فایل‌ها نیست</span>
+        <span class="hint">فایل این آزمون را اضافه کنید، یا اگر انجام نشده تیک «انجام نشده» را بزنید.</span></td>
+        <td class="act">${locked ? "" : `<button class="linkbtn" data-ov="${k}">انتخاب دستی</button>`}</td></tr>`;
+      return `<tr class="${a.auto ? "" : "ov"}"><td class="name">${name}${a.auto ? "" : ' <span class="chip warn">انتخاب دستی</span>'}</td>
         <td class="src">${esc(a.file)} · #${a.stop}</td>
-        <td class="num">${fmt(V(k + "_V"))}</td><td class="num">${fmt(V(k + "_L"))}</td><td class="num">${fmt(V(k + "_Lc"))}</td>
-        <td class="num">${fmt(V(k + "_amfdd"))}</td><td class="num">${fmt(V(k + "_N"))}</td>
-        <td>${g === "type0" ? verdict(V(k + "_res")) : ""}</td>
-        <td>${locked ? "" : `<button class="linkbtn" data-ov="${k}">${a.auto ? "تغییر" : "ویرایش"}</button>`}</td></tr>`;
+        ${td("V km/h", fmt(V(k + "_V")))}${td("L m", fmt(V(k + "_L")))}${td("Lc m", fmt(V(k + "_Lc")))}
+        ${td("αmfdd", fmt(V(k + "_amfdd")))}${td("نیرو N", fmt(V(k + "_N")))}
+        <td data-l="نتیجه">${g === "type0" ? verdict(V(k + "_res")) : ""}</td>
+        <td class="act">${locked ? "" : `<button class="linkbtn" data-ov="${k}">${a.auto ? "تغییر توقف" : "ویرایش"}</button>`}</td></tr>`;
     }).join("");
+    return `<div class="group">${head}<table class="rt"><thead><tr><th>آزمون</th><th>فایل · توقف</th><th>V (km/h)</th><th>L (m)</th><th>Lc (m)</th><th>αmfdd</th><th>نیرو (N)</th><th>نتیجه</th><th></th></tr></thead><tbody>${body}</tbody></table></div>`;
   }).join("");
-  const ok = r.integrity.every(c => c.ok);
-  return `<div class="card step ${ok ? "done" : "bad"}">
-    <h3><span class="n">۱</span> نتایج محاسبه‌شده از فایل‌های دستگاه</h3>
-    <div class="hint">همه اعداد مستقیم از فایل‌های RUN محاسبه شده‌اند و قابل تایپ نیستند. توقف هر آزمون با یک قاعده ثابت انتخاب می‌شود
-      (معتبر، نزدیک‌ترین سرعت به Vp؛ برای آزمون داغ اتلاف حرارت، آخرین توقف چرخه گرم‌کردن).</div>
-    <div class="checks">${integ}</div>
-    <table class="rt"><thead><tr><th>آزمون</th><th>فایل · توقف</th><th>V (km/h)</th><th>L (m)</th><th>Lc (m)</th><th>αmfdd (m/s²)</th><th>نیرو (N)</th><th>نتیجه</th><th></th></tr></thead>
-    <tbody>${rows}</tbody></table>
-  </div>`;
+  return `
+    ${errs.length && !locked ? `<div class="alert err"><div><b>${errs.length} مورد باید رفع شود</b> — فهرست کامل در «ثبت نهایی».</div><div class="sp"></div>
+      <button class="btn small" data-tab="lock">دیدن موارد</button></div>` : ""}
+    <div class="checks">${r.integrity.map(c => `<div class="check ${c.ok ? "ok" : "no"}"><b>${c.ok ? "✓" : "✕"} ${esc(c.name)}</b>${esc(c.text)}</div>`).join("")}</div>
+    <div class="card">
+      <div class="card-h"><h3>نتایج محاسبه‌شده از فایل‌های دستگاه</h3></div>
+      <p class="hint" style="margin-top:-8px">همه عددها مستقیم از فایل‌های RUN حساب شده‌اند و قابل تایپ نیستند. توقف هر آزمون با قاعده ثابت انتخاب می‌شود:
+        معتبر و نزدیک‌ترین سرعت به Vp؛ برای آزمون داغ اتلاف حرارت، آخرین توقف چرخه گرم‌کردن.</p>
+      ${rows}
+    </div>`;
 }
 
-const SELECTS = {water_front: ["", "خیر", "بله", "-"], water_rear: ["", "خیر", "بله", "-"]};
-function stepManual() {
-  const r = S.data.result, man = S.data.case.manual || {}, locked = !!r.locked;
-  const fs = r.fields.filter(f => f.source === "ورود دستی");
-  const miss = fs.filter(f => f.status === "missing").length;
+// ---------- ۲) اطلاعات روز آزمون
+const GEAR_OPTS = ["-", "1", "2", "3", "4", "5", "6"];
+const WATER_OPTS = ["بله", "خیر", "-"];
+function fieldHtml(f, locked) {
+  const cur = (S.data.case.manual || {})[f.key] ?? "";
+  const miss = f.status === "missing";
+  const label = esc(f.label.replace(/\s*\((N|m|°C)\)\s*$/, ""));
+  const unit = f.unit && !/\(/.test(f.label) ? ` <span class="unit">(${esc(f.unit)})</span>` : "";
+  let inp;
+  if (locked) inp = `<div class="val num">${esc(cur || "—")}</div>`;
+  else if (/^water_/.test(f.key)) inp = `<div class="opts">${WATER_OPTS.map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${o}</button>`).join("")}</div>`;
+  else if (/_gear$/.test(f.key)) inp = `<div class="opts">${GEAR_OPTS.map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${o}</button>`).join("")}</div>
+      <div class="hint" style="margin-top:4px">«-» = بدون دنده (اسکوتر CVT یا برقی)</div>`;
+  else if (/_note$/.test(f.key)) inp = `<input class="f" data-man="${f.key}" value="${esc(cur)}" placeholder="اختیاری">`;
+  else inp = `<input class="f num" data-man="${f.key}" value="${esc(cur)}" inputmode="decimal" enterkeyhint="next" placeholder="${miss ? "لازم است" : "اختیاری"}">`;
+  const wide = /_gear$/.test(f.key) && !locked ? " wide" : "";
+  return `<div class="fld${wide} ${miss && !locked ? "missing" : ""}" data-fld="${f.key}"><label>${label}${unit}</label>${inp}</div>`;
+}
+function tabInfo() {
+  const locked = !!S.data.result.locked, fs = manualFields();
+  const miss = fs.filter(f => f.status === "missing").length, total = fs.length;
   const secs = {};
-  for (const f of fs) (secs[f.section] ||= []).push(f);
-  const inp = f => {
-    const cur = man[f.key] ?? "";
-    if (locked) return `<div class="val"><b>${esc(cur || "—")}</b></div>`;
-    if (SELECTS[f.key]) return `<select data-man="${f.key}">${SELECTS[f.key].map(o => `<option ${o === cur ? "selected" : ""}>${o}</option>`).join("")}</select>`;
-    return `<input data-man="${f.key}" value="${esc(cur)}" class="${f.kind === "text" ? "" : "ltr"}" placeholder="${f.status === "missing" ? "لازم است" : "اختیاری"}">`;
-  };
-  return `<div class="card step ${miss ? "" : "done"}">
-    <h3><span class="n">۲</span> اطلاعات روز آزمون ${miss ? `<span class="chip err">${miss} مورد خالی</span>` : '<span class="chip ok">کامل</span>'}</h3>
-    <div class="hint">فقط چیزهایی که دستگاه ثبت نمی‌کند: شرایط محیطی، دمای ترمزها، دنده، وجود آب در کاسه ترمز. هر تغییر خودکار ذخیره می‌شود.</div>
-    ${Object.entries(secs).map(([sec, list]) => `<div class="msec">${esc(sec)}</div><div class="mgrid">${list.map(f =>
-      `<div class="mf ${f.status === "missing" ? "missing" : ""}"><label>${esc(f.label)} ${f.unit && !/\(/.test(f.label) ? `<span class="ltr">(${esc(f.unit)})</span>` : ""}</label>${inp(f)}</div>`).join("")}</div>`).join("")}
-  </div>`;
+  const secName = f => /^(ambient_temp|humidity|pressure_kpa|wind)$/.test(f.key) ? "شرایط محیطی امروز"
+    : /^t0_temp_/.test(f.key) ? "آزمون نوع صفر — دمای ترمزها پیش از آزمون" : /^water_/.test(f.key) ? "ترمز خیس — آب در کاسه ترمز" : f.section;
+  for (const f of fs) (secs[secName(f)] ||= []).push(f);
+  const t = S.today, weatherKeys = ["ambient_temp", "humidity", "pressure_kpa", "wind"];
+  const weatherEmpty = weatherKeys.some(k => !(S.data.case.manual || {})[k]);
+  return `
+    <div class="card">
+      <div class="card-h"><h3>اطلاعات روز آزمون</h3><div class="sp"></div><span class="chip ${miss ? "warn" : "ok"}" id="missChip">${miss ? `${miss} مورد خالی` : "کامل"}</span></div>
+      <div class="progress"><i id="prog" style="width:${total ? Math.round((total - miss) / total * 100) : 100}%"></i></div>
+      <p class="hint" style="margin:10px 0 0">فقط چیزهایی که دستگاه ثبت نمی‌کند. بهتر است همان‌جا کنار پیست با گوشی و پیش از هر ترمزگیری وارد شود؛
+        هر عدد با نام شما و زمان ثبت ذخیره می‌شود. فقط <b>یک عدد</b> بنویسید، نه بازه.</p>
+    </div>
+    ${!locked && t && weatherEmpty ? `<div class="alert info weather-today">${ICON.sun}<div>شرایط محیطی امروز ساعت <b class="num">${esc((t.at || "").slice(11, 16))}</b> توسط ${esc(t.by)} ثبت شده:
+      <span class="num">${esc(t.values.ambient_temp ?? "—")}°C · ${esc(t.values.humidity ?? "—")}% · ${esc(t.values.pressure_kpa ?? "—")} kPa · ${esc(t.values.wind ?? "—")} m/s</span></div>
+      <div class="sp"></div><button class="btn small primary" id="useToday">استفاده برای این موتور</button></div>` : ""}
+    ${Object.entries(secs).map(([sec, list]) => {
+      const m = list.filter(f => f.status === "missing").length;
+      return `<div class="entry"><div class="entry-h"><b>${esc(sec)}</b><div class="sp"></div>${m ? `<span class="chip warn">${m}</span>` : '<span class="chip ok">✓</span>'}</div>
+        <div class="entry-b">${list.map(f => fieldHtml(f, locked)).join("")}</div></div>`;
+    }).join("")}
+    ${!locked && !miss ? `<div style="text-align:center;margin:18px 0"><button class="btn primary big" data-tab="lock">ادامه: ثبت نهایی</button></div>` : ""}`;
+}
+async function saveManual(key, value, el) {
+  if (needWho()) return false;
+  try {
+    S.data = await api("/api/manual", {bike: S.bike, user: who(), values: {[key]: value}});
+    const f = F(key), box = document.querySelector(`[data-fld="${key}"]`);
+    if (box) { box.classList.toggle("missing", f.status === "missing"); box.classList.add("saved"); }
+    const fs = manualFields(), miss = fs.filter(x => x.status === "missing").length;
+    $("#prog").style.width = Math.round((fs.length - miss) / fs.length * 100) + "%";
+    $("#missChip").className = "chip " + (miss ? "warn" : "ok"); $("#missChip").textContent = miss ? `${miss} مورد خالی` : "کامل";
+    if (!miss) render();
+    return true;
+  } catch (e) {
+    toast(e.message, true);
+    if (el) { el.value = (S.data.case.manual || {})[key] ?? ""; el.focus(); }
+    return false;
+  }
 }
 
-function stepLock(errs) {
+// ---------- ۳) ثبت نهایی
+function tabLock() {
   const r = S.data.result, lk = r.locked;
-  const warns = r.issues.filter(i => i.level === "warning"), infos = r.issues.filter(i => i.level === "info");
+  const errs = r.issues.filter(i => i.level === "error"), warns = r.issues.filter(i => i.level === "warning"), infos = r.issues.filter(i => i.level === "info");
   const li = list => list.map(i => `<li class="${i.level}"><span class="w">${esc(i.where)}:</span>${esc(i.text)}</li>`).join("");
   const reps = (S.data.case.portal_reports || []).slice().reverse();
-  let body;
-  if (lk) {
-    body = `<div class="locked">${r.lock_valid ? "✔ این پرونده ثبت نهایی و قفل شده است." : "✘ داده‌ها پس از ثبت نهایی تغییر کرده‌اند؛ مدیر باید پرونده را بررسی کند."}<br>
-      ثبت توسط <b>${esc(lk.by)}</b> در <span class="num">${esc(lk.at)}</span> · اثرانگشت <span class="ltr">${esc(lk.fingerprint.slice(0, 16))}…</span><br>
-      حالا در پرتال صفحه نتایج این موتورسیکلت را باز کنید و بوک‌مارک «پرکردن فرم ترمز (نسخه ۴)» را بزنید. برای تغییر، فقط مدیر می‌تواند پرونده را باز کند.</div>
-      ${reps.length ? `<div class="msec">گزارش‌های پرتال</div><ul class="issues">${reps.map(p => `<li class="${p.discrepancies.length ? "warning" : "info"}">
-        <span class="num">${esc(p.at)}</span> — سفارش ${esc(p.order || "؟")} · پر شد ${p.filled} · ${p.discrepancies.length ? `<b>${p.discrepancies.length} مغایرت</b> با عدد قبلی پرتال` : "بدون مغایرت"}</li>`).join("")}</ul>` : ""}`;
-  } else {
-    body = `${errs.length ? `<p class="hint">تا وقتی این موارد قرمز رفع نشوند، ثبت نهایی ممکن نیست:</p><ul class="issues">${li(errs)}</ul>`
-        : '<p class="hint">همه‌چیز کامل است. با ثبت نهایی، پرونده قفل می‌شود و فقط همین اعداد به پرتال می‌رود.</p>'}
-      ${warns.length ? `<details ${errs.length ? "" : "open"}><summary>${warns.length} هشدار (مانع ثبت نیست؛ در گزارش مدیر دیده می‌شود)</summary><ul class="issues">${li(warns)}</ul></details>` : ""}
+  if (lk) return `
+    <div class="card">${r.lock_valid
+      ? `<div class="lock-ok"><div class="ic">${ICON.lock}</div><div><h3>ثبت نهایی و قفل شده</h3>
+         <div class="hint">توسط <b>${esc(lk.by)}</b> · <span class="num">${esc(lk.at.replace("T", " "))}</span> · اثرانگشت <span class="num">${esc(lk.fingerprint.slice(0, 12))}…</span></div>
+         <p style="margin:8px 0 0">حالا در پرتال صفحه نتایج همین موتورسیکلت را باز کنید و دکمه «پرکردن فرم ترمز» را بزنید. برای هر تغییری، فقط مدیر می‌تواند پرونده را باز کند.</p></div></div>`
+      : `<div class="alert err">داده‌ها پس از ثبت نهایی تغییر کرده‌اند؛ مدیر باید پرونده را بررسی کند.</div>`}
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn" onclick="portalHelp()">${ICON.portal}راهنمای پرکردن پرتال</button>
+        <button class="btn" onclick="exp('html')">${ICON.print}نسخه چاپی</button><button class="btn" onclick="exp('xlsx')">${ICON.sheet}اکسل</button></div>
+    </div>
+    <div class="card"><div class="card-h"><h3>گزارش‌های پرتال</h3></div>
+      ${reps.length ? `<ul class="issues">${reps.map(p => `<li class="${p.discrepancies.length ? "warning" : "info"}">
+        <span class="num">${esc(p.at.replace("T", " "))}</span> — سفارش ${esc(p.order || "؟")} · پر شد ${p.filled} ·
+        ${p.discrepancies.length ? `<b>${p.discrepancies.length} مغایرت</b> با عدد قبلی پرتال` : "بدون مغایرت"}</li>`).join("")}</ul>`
+        : '<p class="hint">هنوز فرم پرتال با این پرونده پر نشده است.</p>'}</div>`;
+  return `
+    <div class="card">
+      <div class="card-h"><h3>ثبت نهایی</h3></div>
+      ${errs.length ? `<div class="alert err" style="margin-bottom:10px">تا وقتی این ${errs.length} مورد رفع نشود، ثبت نهایی ممکن نیست.</div><ul class="issues">${li(errs)}</ul>`
+        : `<div class="alert ok">همه‌چیز کامل است. با ثبت نهایی، پرونده قفل می‌شود و فقط همین اعداد به پرتال می‌رود.</div>`}
+      ${warns.length ? `<details ${errs.length ? "" : "open"}><summary>${warns.length} هشدار — مانع ثبت نیست، در گزارش مدیر دیده می‌شود</summary><ul class="issues">${li(warns)}</ul></details>` : ""}
       ${infos.length ? `<details><summary>${infos.length} توضیح محاسبه</summary><ul class="issues">${li(infos)}</ul></details>` : ""}
-      <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
-        <button class="btn primary big" id="lock" ${r.ready ? "" : "disabled"}>ثبت نهایی و قفل پرونده</button>
-        <span class="hint">به نام: <b>${esc(who() || "— (نام را در بالای صفحه بنویسید)")}</b></span></div>`;
-  }
-  return `<div class="card step ${lk && r.lock_valid ? "done" : (errs.length ? "bad" : "")}">
-    <h3><span class="n">۳</span> ثبت نهایی</h3>${body}</div>`;
+      <div style="display:flex;gap:12px;align-items:center;margin-top:16px;flex-wrap:wrap">
+        <button class="btn primary big" id="lock" ${r.ready ? "" : "disabled"}>${ICON.lock}ثبت نهایی و قفل پرونده</button>
+        <span class="hint">به نام: <b>${esc(who() || "— نام خود را بنویسید")}</b></span></div>
+    </div>`;
 }
 
-function bind() {
-  document.querySelectorAll("[data-man]").forEach(el => el.onchange = () => {
-    if (needWho()) return; post("/api/manual", {values: {[el.dataset.man]: el.value.trim()}});
+function bindCase() {
+  document.querySelectorAll("[data-man]").forEach(el => {
+    el.onchange = () => saveManual(el.dataset.man, el.value.trim(), el);
+    el.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); const all = [...document.querySelectorAll("[data-man]")]; const n = all[all.indexOf(el) + 1]; el.blur(); if (n) n.focus(); } };
+  });
+  document.querySelectorAll("[data-opt]").forEach(b => b.onclick = async () => {
+    if (await saveManual(b.dataset.opt, b.dataset.v))
+      b.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
   });
   document.querySelectorAll("[data-na]").forEach(el => el.onchange = () => {
     if (needWho()) { el.checked = !el.checked; return; }
     post("/api/na", {group: el.dataset.na, value: el.checked});
   });
   document.querySelectorAll("[data-ov]").forEach(el => el.onclick = () => openOverride(el.dataset.ov));
+  const ut = $("#useToday"); if (ut) ut.onclick = () => { if (!needWho()) post("/api/manual", {values: {}, use_today: true}).then(ok => ok && toast("شرایط محیطی امروز ثبت شد")); };
   const lb = $("#lock"); if (lb) lb.onclick = () => {
     if (needWho()) return;
-    if (confirm(`پرونده «${S.bike}» به نام «${who()}» ثبت نهایی و قفل شود؟\nبعد از این، فقط مدیر می‌تواند آن را باز کند.`))
-      post("/api/lock", {name: who()}).then(ok => ok && toast("ثبت نهایی شد"));
+    modal(`<h3>ثبت نهایی پرونده</h3><p>پرونده «<bdi dir="ltr">${esc(S.bike)}</bdi>» به نام <b>${esc(who())}</b> ثبت و قفل شود؟</p>
+      <p class="hint">بعد از این، هیچ عددی قابل تغییر نیست و فقط مدیر می‌تواند پرونده را باز کند.</p>
+      <div style="display:flex;gap:8px;margin-top:14px"><button class="btn primary" id="lockOk">${ICON.lock}بله، ثبت نهایی</button><button class="btn" data-close>انصراف</button></div>`);
+    $("#lockOk").onclick = async () => { closeModal(); if (await post("/api/lock", {name: who()})) toast("ثبت نهایی شد"); };
   };
+  if (S.tab === "info" && S.today === null) api("/api/today_weather").then(j => { S.today = j.today || false; if (j.today) renderCase(); }).catch(() => {});
 }
-window.exp = f => {
-  if (f === "html") window.open(`/api/export?fmt=html&bike=${encodeURIComponent(S.bike)}`, "_blank");
-  else location.href = `/api/export?fmt=${f}&bike=${encodeURIComponent(S.bike)}`;
-};
 
 // ---------------------------------------------------------------- تغییر دستی توقف (با دلیل)
 async function openOverride(key) {
@@ -168,74 +343,118 @@ async function openOverride(key) {
   const list = [];
   for (const [fn, f] of Object.entries(d.files))
     if (compatible(slot, f.tags)) for (const s of f.stops) if (s.brake === slot.brake || s.brake === "unknown") list.push([fn, s]);
-  const sysPick = a && a.auto ? a : (a && a.system) || null;
-  $("#ovBox").innerHTML = `
-    <h3 style="margin-top:0">تغییر توقف — ${esc(slot.label)}</h3>
-    <p class="hint">انتخاب سامانه: ${sysPick ? `<b class="ltr">${esc(sysPick.file)} #${sysPick.stop}</b> (${esc(sysPick.rule || "قاعده ثابت")})` : "—"}.
-      اگر توقف دیگری درست است، آن را انتخاب کنید و <b>دلیل</b> را بنویسید. این تغییر با نام شما در گزارش مدیر ثبت می‌شود.</p>
-    <canvas id="ovChart" style="height:220px"></canvas>
+  const sys = a && a.auto ? a : (a && a.system) || null;
+  modal(`<h3>تغییر توقف — ${esc(slot.label)}</h3>
+    <p class="hint">انتخاب سامانه: ${sys ? `<b class="ltr">${esc(sys.file)} #${sys.stop}</b> (${esc(sys.rule || "قاعده ثابت")})` : "—"}.
+      اگر توقف دیگری درست است، انتخابش کنید و <b>دلیل</b> را بنویسید. این تغییر با نام شما در گزارش مدیر ثبت می‌شود.</p>
+    <canvas id="ovChart" class="chart"></canvas>
+    <div class="hint" style="display:flex;gap:14px;margin-bottom:6px"><span>■ سرعت</span><span style="color:#2563eb">■ نیروی جلو</span><span style="color:#f97316">■ نیروی عقب</span></div>
     <table class="rt"><thead><tr><th></th><th>فایل</th><th>#</th><th>V</th><th>L</th><th>Lc</th><th>αmfdd</th><th>وضعیت</th></tr></thead><tbody>
-    ${list.map(([fn, s]) => `<tr><td><input type="radio" name="ovp" value="${esc(fn)}|${s.id}" ${a && a.file === fn && a.stop === s.id ? "checked" : ""} ${s.valid ? "" : "disabled"}></td>
-      <td class="src">${esc(fn)}</td><td class="num">${s.id}</td><td class="num">${fmt(s.V)}</td><td class="num">${fmt(s.L)}</td>
-      <td class="num">${fmt(s.Lc)}</td><td class="num">${fmt(s.amfdd)}</td>
-      <td>${s.valid ? '<span class="chip ok">معتبر</span>' : `<span class="chip err">نامعتبر</span> <span class="hint">${esc(s.issues.join("؛ "))}</span>`}</td></tr>`).join("")
+    ${list.map(([fn, s]) => `<tr><td data-l=""><input type="radio" name="ovp" value="${esc(fn)}|${s.id}" ${a && a.file === fn && a.stop === s.id ? "checked" : ""} ${s.valid ? "" : "disabled"}></td>
+      <td class="src">${esc(fn)}</td><td class="num" data-l="#">${s.id}</td><td class="num" data-l="V">${fmt(s.V)}</td><td class="num" data-l="L">${fmt(s.L)}</td>
+      <td class="num" data-l="Lc">${fmt(s.Lc)}</td><td class="num" data-l="αmfdd">${fmt(s.amfdd)}</td>
+      <td data-l="وضعیت">${s.valid ? '<span class="chip ok">معتبر</span>' : `<span class="chip err">نامعتبر</span> <span class="hint">${esc(s.issues.join("؛ "))}</span>`}</td></tr>`).join("")
       || '<tr><td colspan="8" class="muted">هیچ توقفی در فایل‌های سازگار با این آزمون نیست.</td></tr>'}</tbody></table>
-    <div class="form" style="margin-top:12px"><label>دلیل تغییر (اجباری)</label><input id="ovReason" placeholder="مثلاً: راکب در این توقف دنده را عوض کرد"></div>
-    <div style="display:flex;gap:8px;margin-top:12px">
+    <label class="hint" style="display:block;margin-top:12px">دلیل تغییر (اجباری)</label>
+    <input class="f" id="ovReason" placeholder="مثلاً: راکب در این توقف دنده را عوض کرد">
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
       <button class="btn primary" id="ovSave">ثبت تغییر</button>
       ${a && !a.auto ? '<button class="btn" id="ovAuto">برگرداندن به انتخاب سامانه</button>' : ""}
-      <button class="btn" data-close>انصراف</button></div>`;
-  $("#mOverride").classList.add("on");
+      <button class="btn" data-close>انصراف</button></div>`, true);
   const showChart = async fn => {
-    try {
-      const c = await api(`/api/chart?bike=${encodeURIComponent(S.bike)}&file=${encodeURIComponent(fn)}`);
-      if (c.chart) drawChart($("#ovChart"), c.chart, c.stops);
-    } catch (e) { /* نمودار اختیاری است */ }
+    try { const c = await api(`/api/chart?bike=${encodeURIComponent(S.bike)}&file=${encodeURIComponent(fn)}`); if (c.chart) drawChart($("#ovChart"), c.chart, c.stops); } catch (e) {}
   };
-  const first = (a && a.file) || (list[0] && list[0][0]);
-  if (first) showChart(first);
+  const first = (a && a.file) || (list[0] && list[0][0]); if (first) showChart(first);
   document.querySelectorAll("[name=ovp]").forEach(r => r.onchange = () => showChart(r.value.split("|")[0]));
   $("#ovSave").onclick = async () => {
     if (needWho()) return;
-    const sel = document.querySelector("[name=ovp]:checked");
-    if (!sel) return toast("یک توقف انتخاب کنید", true);
-    const reason = $("#ovReason").value.trim();
-    if (reason.length < 5) return toast("دلیل تغییر را روشن بنویسید", true);
+    const sel = document.querySelector("[name=ovp]:checked"); if (!sel) return toast("یک توقف انتخاب کنید", true);
+    const reason = $("#ovReason").value.trim(); if (reason.length < 5) return toast("دلیل تغییر را روشن بنویسید", true);
     const [file, stop] = sel.value.split("|");
-    if (await post("/api/assign", {slot: key, file, stop, reason})) $("#mOverride").classList.remove("on");
+    if (await post("/api/assign", {slot: key, file, stop, reason})) closeModal();
   };
-  const au = $("#ovAuto"); if (au) au.onclick = async () => {
-    if (needWho()) return;
-    if (await post("/api/assign", {slot: key, auto: true})) $("#mOverride").classList.remove("on");
-  };
+  const au = $("#ovAuto"); if (au) au.onclick = async () => { if (!needWho() && await post("/api/assign", {slot: key, auto: true})) closeModal(); };
 }
 
-// ---------------------------------------------------------------- دکمه پرتال و بارگذاری
-$("#btnPortal").onclick = async () => {
-  try {
-    const src = await (await fetch("/static/portal_fill.js")).text();
-    const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n\s*/g, " ");
-    $("#bmLink").href = "javascript:" + encodeURIComponent(code);
-    $("#bmLink").onclick = e => { e.preventDefault(); toast("این دکمه را روی نوار بوک‌مارک بکشید، اینجا کلیک نکنید", true); };
-    $("#mPortal").classList.add("on");
-  } catch (e) { toast(e.message, true); }
-};
-$("#btnUpload").onclick = () => { $("#upBike").value = S.bike || ""; $("#upLog").innerHTML = ""; $("#mUpload").classList.add("on"); };
-$("#pick").onclick = () => $("#fileInput").click();
-$("#fileInput").onchange = e => uploadFiles(e.target.files);
-const drop = $("#drop");
-drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
-drop.ondragleave = () => drop.classList.remove("on");
-drop.ondrop = e => { e.preventDefault(); drop.classList.remove("on"); uploadFiles(e.dataTransfer.files); };
+// ---------------------------------------------------------------- پرتال، گوشی، بارگذاری
+async function portalHelp() {
+  let code = "";
+  try { const src = await (await fetch("/static/portal_fill.js")).text(); code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n\s*/g, " "); } catch (e) {}
+  modal(`<h3>پرکردن خودکار فرم پرتال</h3>
+    <ol style="line-height:2.1;padding-right:18px;margin:6px 0">
+      <li><b>یک بار:</b> نوار بوک‌مارک مرورگر را روشن کنید (Ctrl+Shift+B) و دکمه آبی زیر را روی آن بکشید.</li>
+      <li>در پرتال، صفحه ویرایش نتایج آزمون ترمز همان موتورسیکلت را باز کنید.</li>
+      <li>روی بوک‌مارک بزنید و پرونده را انتخاب کنید. فقط پرونده‌های <b>ثبت نهایی‌شده</b> فهرست می‌شوند.</li>
+      <li>اگر در فرم از قبل عدد متفاوتی باشد، فهرست مغایرت‌ها نشان داده و برای مدیر ثبت می‌شود.</li>
+      <li>فیلدهای پرشده زرد می‌شوند. عکس‌ها را اضافه کنید و <b>ذخیره را خودتان بزنید</b>.</li></ol>
+    <p style="text-align:center;margin:16px 0"><a class="btn primary big" id="bm" href="javascript:${encodeURIComponent(code)}">پرکردن فرم ترمز</a></p>
+    <p class="hint">این سامانه باید روی همین رایانه روشن باشد. اگر بوک‌مارک بگوید چند فیلد در فرم پیدا نشد، شاید فرم پرتال تغییر کرده؛ به مدیر خبر دهید.</p>
+    <button class="btn" data-close>بستن</button>`);
+  $("#bm").onclick = e => { e.preventDefault(); toast("این دکمه را روی نوار بوک‌مارک بکشید", true); };
+}
+async function phonePanel() {
+  let j; try { j = await api("/api/lan_info"); } catch (e) { return toast(e.message, true); }
+  const url = (j.urls || [])[0];
+  let qr = "";
+  if (url && window.qrcode) { const q = qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({cellSize: 5, margin: 2}); }
+  modal(`<h3>ورود اطلاعات با گوشی کنار پیست</h3>
+    ${!j.enabled || !j.has_code ? `<div class="alert warn">دسترسی گوشی هنوز روشن نیست. مدیر باید در «صفحه مدیر ← دسترسی گوشی» آن را روشن کند و یک کد ورود بگذارد.</div>` : ""}
+    ${url ? `<div class="qr"><div class="code">${qr}</div><div><p style="margin:0 0 6px">گوشی را به <b>همان وای‌فای</b> این رایانه وصل کنید و این کد را با دوربین گوشی بخوانید، یا آدرس را باز کنید:</p>
+      <p class="num" style="font-size:18px;font-weight:800;margin:4px 0">${esc(url)}</p>
+      <p class="hint">بار اول کد ورود گوشی را می‌پرسد (از مدیر بگیرید). بعد صفحه را به صفحه اصلی گوشی اضافه کنید تا مثل یک برنامه باز شود.</p></div></div>`
+      : `<div class="alert err">این رایانه به شبکه‌ای وصل نیست.</div>`}
+    <p class="hint">اگر ویندوز پرسید که پایتون به شبکه دسترسی داشته باشد، «Allow» را بزنید (فقط شبکه خصوصی).</p>
+    <button class="btn" data-close>بستن</button>`);
+}
+function uploadPanel() {
+  modal(`<h3>افزودن فایل‌های آزمون</h3>
+    <label class="hint">پوشه موتورسیکلت</label>
+    <input class="f" id="upBike" list="bikeNames" placeholder="مثلاً: 002210 honda 150" value="${esc(S.bike || "")}">
+    <datalist id="bikeNames">${S.bikes.map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
+    <p class="hint">فایل‌های <b>.RUN</b> دیتالاگر را بکشید و رها کنید. نام فایل نوع آزمون را مشخص می‌کند
+      (khoshk / khis ، babar / bibar ، glo / aghab ، tarkibi ، paye ، etlaf). فایلی که قبلاً برای موتورسیکلت دیگری ثبت شده پذیرفته نمی‌شود.</p>
+    <div class="drop" id="drop">فایل‌ها را اینجا رها کنید یا <button class="btn small" id="pick">انتخاب فایل</button>
+      <input type="file" id="fileInput" multiple accept=".RUN,.run" hidden></div>
+    <div id="upLog" class="hint"></div>
+    <button class="btn" data-close>بستن</button>`);
+  $("#pick").onclick = () => $("#fileInput").click();
+  $("#fileInput").onchange = e => uploadFiles(e.target.files);
+  const drop = $("#drop");
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
+  drop.ondragleave = () => drop.classList.remove("on");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("on"); uploadFiles(e.dataTransfer.files); };
+}
+window.uploadPanel = uploadPanel; window.portalHelp = portalHelp;
 async function uploadFiles(list) {
   const bike = $("#upBike").value.trim();
   if (!bike) return toast("اول نام پوشه موتورسیکلت را بنویسید", true);
   for (const f of list) {
-    const r = await fetch(`/api/upload?bike=${encodeURIComponent(bike)}&name=${encodeURIComponent(f.name)}`, {method: "POST", body: f});
+    const r = await fetch(`/api/upload?bike=${encodeURIComponent(bike)}&name=${encodeURIComponent(f.name)}`, {method: "POST", body: f, headers: HEAD});
     const j = await r.json().catch(() => ({}));
-    $("#upLog").innerHTML += `<div>${r.ok ? "✔" : "✘"} ${esc(f.name)} ${j.error ? "— " + esc(j.error) : ""}</div>`;
+    $("#upLog").innerHTML += `<div>${r.ok ? "✓" : "✕"} ${esc(f.name)} ${j.error ? "— " + esc(j.error) : ""}</div>`;
   }
-  await loadBikes(); openBike(bike);
+  S.data = null; await loadBikes(); go(bike);
 }
-if (!who()) $("#who").classList.add("need");
-loadBikes().catch(e => toast(e.message, true));
+
+// ---------------------------------------------------------------- ورود گوشی با کد
+function accessScreen() {
+  chrome(); $("#bottomnav").innerHTML = ""; $("#tools").innerHTML = "";
+  $("#view").innerHTML = `<div class="card" style="max-width:420px;margin:40px auto;text-align:center">
+    <div style="width:56px;height:56px;border-radius:18px;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 12px">${ICON.key}</div>
+    <h2 style="margin-bottom:6px">ورود گوشی کارشناس</h2><p class="hint">کد ورود را از مدیر بگیرید. فقط یک بار لازم است.</p>
+    <input class="f num" id="acode" inputmode="numeric" placeholder="کد ورود" style="text-align:center;font-size:20px;margin:10px 0">
+    <input class="f" id="aname" placeholder="نام و نام خانوادگی شما" value="${esc(who())}" style="margin-bottom:14px">
+    <button class="btn primary big" style="width:100%" id="aok">ورود</button></div>`;
+  $("#aok").onclick = async () => {
+    try {
+      await api("/api/access", {code: $("#acode").value.trim()});
+      lsSet("brake_lan_code", $("#acode").value.trim()); HEAD["X-Access-Code"] = $("#acode").value.trim();
+      if ($("#aname").value.trim()) { $("#who").value = $("#aname").value.trim(); lsSet("brake_v4_user", who()); }
+      route();
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
+// ---------------------------------------------------------------- شروع
+readHash();
+route();

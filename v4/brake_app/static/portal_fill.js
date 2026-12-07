@@ -66,7 +66,7 @@
   let sent = false;
   try {
     const r = await fetch(APP + "/api/portal_report", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({bike: data.bike, url: location.href, order: m ? m[1] : "", mode: mode, filled: filled, same: okSame, discrepancies: disc})});
+      body: JSON.stringify({bike: data.bike, url: location.href, order: m ? m[1] : "", mode: mode, filled: filled, same: okSame, discrepancies: disc, total: names.length, not_in_form: notInForm})});
     sent = r.ok;
   } catch (e) { sent = false; }
   const old = document.getElementById("brakeFillPanel"); if (old) old.remove();
@@ -79,7 +79,9 @@
     ` · از قبل درست: ${okSame} (سبز)<br>` +
     (disc.length ? `<span style="color:#b42318">مغایرت با عدد قبلی پرتال: <b>${disc.length}</b></span><br>` : "") +
     (badOpt.length ? `گزینه در فرم نبود: ${badOpt.join("، ")}<br>` : "") +
-    (notInForm.length ? `در این فرم نیست: ${notInForm.length} فیلد<br>` : "") +
+    (notInForm.length > names.length * 0.1
+      ? `<div style="background:#fef3c7;padding:6px;border-radius:6px;margin:4px 0"><b>${notInForm.length} فیلد در این فرم پیدا نشد.</b> شاید فرم پرتال تغییر کرده است؛ به مدیر خبر دهید.</div>`
+      : (notInForm.length ? `در این فرم نیست: ${notInForm.length} فیلد<br>` : "")) +
     (sent ? "گزارش برای مدیر ثبت شد.<br>" : "<span style=\"color:#b42318\">گزارش برای مدیر ثبت نشد.</span><br>") +
     `<div style="margin-top:6px;color:#b42318"><b>فرم ذخیره نشده است.</b> عکس‌ها را اضافه کنید و سپس دکمه «ذخیره» را خودتان بزنید.</div>
     <button style="margin-top:8px" onclick="this.parentNode.remove()">بستن</button>`;

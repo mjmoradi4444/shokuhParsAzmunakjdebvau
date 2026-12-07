@@ -1,11 +1,13 @@
 """
-سرور محلی سامانه (فقط روی 127.0.0.1). اجرا:  python -m brake_app
+سرور سامانه. روی همین رایانه همیشه باز است؛ گوشی‌های شبکه محلی فقط اگر مدیر «دسترسی گوشی» را روشن کند و کد درست بدهند.
+اجرا:  python -m brake_app
 """
 import json
 import mimetypes
 import os
 import re
 import secrets
+import socket
 import sys
 import threading
 import urllib.parse
@@ -18,6 +20,8 @@ from .rt_run import read_run
 from .slots import SLOTS, SLOT_BY_KEY, GROUPS, BRAKE_FA
 from .standard import CATEGORIES
 
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("text/javascript", ".js")
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = 8765
 PORTAL_ORIGINS = ("https://parsazmoon.com", "https://www.parsazmoon.com")
@@ -55,6 +59,20 @@ def manual_keys(bike):
     return {f["key"] for f in res["fields"] if f["source"] == "ورود دستی"}
 
 
+def entry_stats(case):
+    """ورودی‌های دستی: چندتا کنار پیست با گوشی، چندتا پشت رایانه، چندتا از «شرایط امروز»."""
+    meta = case.get("manual_meta") or {}
+    out = {"mobile": 0, "desktop": 0, "today": 0, "first": None, "last": None}
+    for m in meta.values():
+        out["today" if m.get("src") == "today" else m.get("via", "desktop")] = \
+            out.get("today" if m.get("src") == "today" else m.get("via", "desktop"), 0) + 1
+        at = m.get("at")
+        if at:
+            out["first"] = min(out["first"] or at, at)
+            out["last"] = max(out["last"] or at, at)
+    return out
+
+
 def manager_case_summary(bike):
     case, files, s, res = store.evaluate(bike)
     reports = case.get("portal_reports") or []
@@ -68,6 +86,7 @@ def manager_case_summary(bike):
             "na": [k for k, v in (case.get("na") or {}).items() if v],
             "unlocks": case.get("unlocks") or [],
             "portal_reports": reports, "last_report": last,
+            "entries": entry_stats(case),
             "files": len(files)}
 
 
@@ -121,12 +140,53 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
 
+    # ------------------------------------------------------------ دسترسی
+    def is_local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def gate(self, path):
+        """True اگر درخواست مجاز است؛ وگرنه پاسخ خطا را خودش می‌فرستد."""
+        if self.is_local():
+            return True
+        if path in ("/", "/index.html", "/m", "/manager", "/manager.html") or path.startswith("/static/") \
+                or path in ("/api/access", "/api/hello"):
+            if store.load_settings().get("lan_access"):
+                return True
+        if not store.load_settings().get("lan_access"):
+            self.send_json({"error": "دسترسی از گوشی و شبکه خاموش است. مدیر باید در تنظیمات «دسترسی گوشی» را روشن کند."}, 403)
+            return False
+        if path in ("/api/portal_cases", "/api/portal_fill", "/api/portal_report"):
+            self.send_json({"error": "این بخش فقط روی رایانه سامانه در دسترس است"}, 403)
+            return False
+        if path.startswith("/api/manager/") and path != "/api/manager/status":
+            return True            # توکن مدیر جداگانه بررسی می‌شود
+        if store.check_lan_code(self.headers.get("X-Access-Code") or ""):
+            return True
+        self.send_json({"error": "کد ورود گوشی لازم است", "access": True}, 401)
+        return False
+
+    def via(self):
+        ua = (self.headers.get("User-Agent") or "").lower()
+        return "mobile" if (not self.is_local() or "mobile" in ua or "android" in ua or "iphone" in ua) else "desktop"
+
     # ------------------------------------------------------------ GET
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if not self.gate(u.path):
+            return
         try:
-            if u.path in ("/", "/index.html"):
+            if u.path == "/api/hello":
+                return self.send_json({"local": self.is_local(), "version": VERSION,
+                                       "lan_access": bool(store.load_settings().get("lan_access")),
+                                       "has_code": bool(store.load_settings().get("lan_code_hash"))})
+            if u.path == "/api/lan_info":
+                return self.send_json({"enabled": bool(store.load_settings().get("lan_access")),
+                                       "has_code": bool(store.load_settings().get("lan_code_hash")),
+                                       "urls": [f"http://{ip}:{self.server.server_address[1]}/m" for ip in lan_ips()]})
+            if u.path == "/api/today_weather":
+                return self.send_json({"today": store.get_today_weather()})
+            if u.path in ("/", "/index.html", "/m"):
                 return self.send_bytes((STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
             if u.path.startswith("/static/"):
                 p = (STATIC / u.path[len("/static/"):]).resolve()
@@ -141,7 +201,15 @@ class Handler(BaseHTTPRequestHandler):
             if u.path.startswith("/api/manager/"):
                 return self.manager_get(u.path, q)
             if u.path == "/api/bikes":
-                return self.send_json({"bikes": store.list_bikes(), "settings": store.public_settings(),
+                bikes = store.list_bikes()
+                for b in bikes:
+                    if b.get("updated") and not b.get("status"):
+                        try:
+                            store.evaluate(b["name"])
+                            b["status"] = store.STATUS_CACHE.get(b["name"])
+                        except Exception:
+                            pass
+                return self.send_json({"bikes": bikes, "settings": store.public_settings(),
                                        "tests_dir": str(store.tests_dir()), "version": VERSION})
             if u.path == "/api/portal_cases":
                 out = []
@@ -247,6 +315,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"token": tok})
         if not self._manager_ok():
             return self.send_json({"error": "ورود مدیر لازم است", "login": True}, 401)
+        if path == "/api/manager/lan_code":
+            store.set_lan_code(data.get("code"))
+            store.audit("_تنظیمات", "تعیین کد ورود گوشی‌ها")
+            return self.send_json({"ok": True})
         if path == "/api/manager/pin":
             store.set_pin(data.get("pin"))
             return self.send_json({"ok": True})
@@ -288,7 +360,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if not self.gate(u.path):
+            return
         try:
+            if u.path == "/api/access":
+                code = (self.body_json().get("code") or "")
+                if not store.check_lan_code(code):
+                    return self.send_json({"error": "کد ورود درست نیست"}, 403)
+                return self.send_json({"ok": True})
             if u.path == "/api/upload":
                 return self.upload(q)
             data = self.body_json()
@@ -321,15 +400,29 @@ class Handler(BaseHTTPRequestHandler):
                         store.save_case(case)
                         store.audit(bike, "تغییر دستی توقف (برخلاف انتخاب سامانه)", {"slot": slot, "from": old, "to": val}, user)
                 elif u.path == "/api/manual":
-                    changes = data.get("values", {})
+                    if not user:
+                        return self.send_json({"error": "نام کارشناس را بنویسید"}, 400)
+                    changes = dict(data.get("values", {}))
+                    if data.get("use_today"):
+                        t = store.get_today_weather()
+                        if not t:
+                            return self.send_json({"error": "امروز هنوز شرایط محیطی ثبت نشده است"}, 400)
+                        changes.update(t["values"])
                     allowed = manual_keys(bike)
                     bad = [k for k in changes if k not in allowed]
                     if bad:
                         return self.send_json({"error": f"این فیلد ورودی دستی نیست: {bad[0]}"}, 400)
-                    for k, v in changes.items():
+                    clean = {k: store.normalize_manual(k, v) for k, v in changes.items()}
+                    meta = case.setdefault("manual_meta", {})
+                    for k, v in clean.items():
                         case["manual"][k] = v
+                        meta[k] = {"at": store.now(), "by": user, "via": self.via(),
+                                   "src": "today" if data.get("use_today") else "typed"}
                     store.save_case(case)
-                    store.audit(bike, "ویرایش اطلاعات تکمیلی", changes, user)
+                    store.audit(bike, "ثبت شرایط محیطی امروز در پرونده" if data.get("use_today")
+                                else "ویرایش اطلاعات روز آزمون", {**clean, "via": self.via()}, user)
+                    if any(k in store.WEATHER_KEYS for k in clean) and not data.get("use_today"):
+                        store.save_today_weather(clean, user, bike)
                 elif u.path == "/api/na":
                     case.setdefault("na", {})[data["group"]] = bool(data["value"])
                     store.save_case(case)
@@ -363,6 +456,8 @@ class Handler(BaseHTTPRequestHandler):
         disc = data.get("discrepancies") or []
         rep = {"at": store.now(), "url": str(data.get("url") or "")[:300], "order": str(data.get("order") or "")[:40],
                "mode": data.get("mode"), "filled": int(data.get("filled") or 0), "same": int(data.get("same") or 0),
+               "total": int(data.get("total") or 0),
+               "not_in_form": [str(x)[:80] for x in (data.get("not_in_form") or [])[:200]],
                "discrepancies": [{"name": str(d.get("name"))[:80], "label": str(d.get("label") or "")[:160],
                                   "portal": str(d.get("portal"))[:60], "system": str(d.get("system"))[:60]}
                                  for d in disc[:400]],
@@ -401,6 +496,23 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"ok": True, "bike": bike, "file": name})
 
 
+def lan_ips():
+    ips = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+            sk.connect(("10.255.255.255", 1))      # بسته‌ای فرستاده نمی‌شود؛ فقط کارت شبکه اصلی معلوم می‌شود
+            ips.append(sk.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if not ip.startswith("127.") and ip not in ips:
+                ips.append(ip)
+    except OSError:
+        pass
+    return ips
+
+
 def main(open_browser=True):
     port = PORT
     for arg in sys.argv[1:]:
@@ -408,11 +520,19 @@ def main(open_browser=True):
             port = int(arg)
         if arg == "--no-browser":
             open_browser = False
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # روی همه کارت‌های شبکه گوش می‌دهد تا گوشی کارشناس (وای‌فای آزمایشگاه) هم وصل شود؛
+    # ولی تا مدیر «دسترسی گوشی» را روشن نکند، هر درخواستی غیر از همین رایانه رد می‌شود (gate).
+    try:
+        httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    except OSError:
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}"
     print("=" * 64)
     print(f"  سامانه ثبت خودکار نتایج آزمون ترمز — نسخه {VERSION}")
     print(f"  آدرس: {url}")
+    if store.load_settings().get("lan_access"):
+        for ip in lan_ips():
+            print(f"  آدرس گوشی (همان وای‌فای): http://{ip}:{port}/m")
     print("  برای بستن، این پنجره را ببندید (یا Ctrl+C)")
     print("=" * 64)
     if open_browser:

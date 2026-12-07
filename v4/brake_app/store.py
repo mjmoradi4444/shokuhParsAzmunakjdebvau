@@ -49,8 +49,11 @@ DEFAULT_SETTINGS = {
     "track_lon": 50.8003,
     "track_radius_m": 1500,     # فایل RUN ضبط‌شده بیرون از این شعاع پذیرفته نمی‌شود
     "manager_pin_hash": "",     # رمز مدیر (فقط هش ذخیره می‌شود)
+    # دسترسی گوشی کارشناسان از شبکه محلی (وای‌فای آزمایشگاه)
+    "lan_access": False,
+    "lan_code_hash": "",        # کد ورود گوشی‌ها (فقط هش)
 }
-PRIVATE_SETTINGS = ("manager_pin_hash",)
+PRIVATE_SETTINGS = ("manager_pin_hash", "lan_code_hash")
 
 _lock = threading.RLock()
 _cache = {}
@@ -107,6 +110,7 @@ def save_settings(new, allow_private=False):
             raise ValueError("مختصات و شعاع پیست باید عدد باشد")
     if not 100 <= s["track_radius_m"] <= 50000:
         raise ValueError("شعاع پیست باید بین ۱۰۰ و ۵۰۰۰۰ متر باشد")
+    s["lan_access"] = s.get("lan_access") in (True, "true", "1", 1, "on")
     if not 30 <= float(s.get("vp") or 0) <= 130:
         raise ValueError("سرعت توصیه‌شده آزمون Vp باید بین ۳۰ و ۱۳۰ km/h باشد")
     _write_atomic(SETTINGS_FILE, json.dumps(s, ensure_ascii=False, indent=2))
@@ -140,6 +144,8 @@ def list_bikes():
                     "locked": bool(case and case.get("locked")),
                     "approved": bool(case and case.get("locked")),
                     "overrides": sum(1 for a in (case or {}).get("assign", {}).values() if a and not a.get("auto")),
+                    "portal": len((case or {}).get("portal_reports") or []),
+                    "status": STATUS_CACHE.get(d.name),
                     "updated": case.get("updated") if case else None})
     return out
 
@@ -400,6 +406,9 @@ def fingerprint(case, files, result):
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+STATUS_CACHE = {}
+
+
 def evaluate(bike):
     case, files, s = open_case(bike)
     res = portal.build(case, files, s)
@@ -421,6 +430,10 @@ def evaluate(bike):
     res["approved"] = lk
     res["approval_valid"] = res["lock_valid"]
     res["fingerprint"] = fp
+    STATUS_CACHE[bike] = {"ready": res["ready"], "errors": res["counts"]["errors"],
+                          "missing_manual": sum(1 for f in res["fields"] if f["source"] == "ورود دستی" and f["status"] == "missing"),
+                          "manual_total": sum(1 for f in res["fields"] if f["source"] == "ورود دستی"),
+                          "lock_valid": res["lock_valid"]}
     return case, files, s, res
 
 
@@ -434,4 +447,98 @@ def set_pin(pin):
     if len(pin) < 4:
         raise ValueError("رمز مدیر باید حداقل ۴ کاراکتر باشد")
     save_settings({"manager_pin_hash": hashlib.sha256(("brake-v4:" + pin).encode("utf-8")).hexdigest()},
+                  allow_private=True)
+
+
+# ---------------------------------------------------------------- ورودی‌های دستی (نسخه ۴٫۱)
+_FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫،", "01234567890123456789..")
+NUM_RANGES = {            # کلید (یا پسوند) → (حداقل، حداکثر، عنوان)
+    "ambient_temp": (-20, 60, "دمای محیط"),
+    "humidity": (0, 100, "رطوبت"),
+    "pressure_kpa": (60, 110, "فشار محیط (کیلوپاسکال)"),
+    "wind": (0, 40, "سرعت باد"),
+    "_temp": (-20, 500, "دمای ترمز"),
+    "_km": (0, 999999, "کیلومترشمار"),
+}
+GEAR_VALUES = ("-", "1", "2", "3", "4", "5", "6", "7")
+WATER_VALUES = ("بله", "خیر", "-")
+WEATHER_KEYS = ("ambient_temp", "humidity", "pressure_kpa", "wind")
+
+
+def _range_for(key):
+    if key in NUM_RANGES:
+        return NUM_RANGES[key]
+    if "_temp" in key:
+        return NUM_RANGES["_temp"]
+    if key.endswith("_km"):
+        return NUM_RANGES["_km"]
+    return None
+
+
+def normalize_manual(key, value):
+    """یک مقدار دستی را بررسی و یکدست می‌کند. فقط «یک عدد» پذیرفته است؛ بازه مثل ۲۹-۳۰ خطاست."""
+    v = str(value if value is not None else "").strip().translate(_FA_DIGITS)
+    if v == "":
+        return ""
+    if key.endswith("_gear"):
+        if v not in GEAR_VALUES:
+            raise ValueError("دنده: یک عدد ۱ تا ۷، یا «-» برای موتور بدون دنده (اسکوتر CVT / برقی)")
+        return v
+    if key.startswith("water_"):
+        if v not in WATER_VALUES:
+            raise ValueError("آب در کاسه ترمز: «بله»، «خیر» یا «-»")
+        return v
+    rng = _range_for(key)
+    if rng is None:
+        return v[:300]
+    lo, hi, name = rng
+    try:
+        x = float(v)
+    except ValueError:
+        raise ValueError(f"{name}: فقط یک عدد بنویسید (بازه یا متن مثل «۲۹-۳۰» پذیرفته نیست)")
+    if not lo <= x <= hi:
+        raise ValueError(f"{name}: عدد {v} خارج از محدوده معقول ({lo} تا {hi}) است")
+    return f"{x:g}"
+
+
+TODAY_FILE = CASES_DIR / "_شرایط_محیطی_روز.json"
+
+
+def today_key():
+    return _dt.date.today().isoformat()
+
+
+def get_today_weather():
+    try:
+        d = json.loads(TODAY_FILE.read_text(encoding="utf-8")) if TODAY_FILE.exists() else {}
+    except Exception:
+        d = {}
+    return d.get(today_key())
+
+
+def save_today_weather(values, user, bike):
+    with _lock:
+        try:
+            d = json.loads(TODAY_FILE.read_text(encoding="utf-8")) if TODAY_FILE.exists() else {}
+        except Exception:
+            d = {}
+        cur = d.get(today_key()) or {"values": {}}
+        cur["values"].update({k: v for k, v in values.items() if k in WEATHER_KEYS and v != ""})
+        cur.update({"at": now(), "by": user, "bike": bike})
+        d[today_key()] = cur
+        CASES_DIR.mkdir(exist_ok=True)
+        _write_atomic(TODAY_FILE, json.dumps(d, ensure_ascii=False, indent=1))
+        return cur
+
+
+def check_lan_code(code):
+    h = load_settings().get("lan_code_hash") or ""
+    return bool(h) and hashlib.sha256(("brake-lan:" + str(code)).encode("utf-8")).hexdigest() == h
+
+
+def set_lan_code(code):
+    code = str(code or "").strip()
+    if len(code) < 4:
+        raise ValueError("کد گوشی‌ها باید حداقل ۴ کاراکتر باشد")
+    save_settings({"lan_code_hash": hashlib.sha256(("brake-lan:" + code).encode("utf-8")).hexdigest()},
                   allow_private=True)

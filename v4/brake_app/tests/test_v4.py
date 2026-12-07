@@ -50,5 +50,18 @@ check("فایل موتورسیکلت A در پرونده B: خطا", any("BIKE_A
 ov = {"assign": {"t0_front": {"file": "y.RUN", "stop": 1, "auto": False, "reason": "آزمایش", "by": "x"}}}
 c5, i5 = store.integrity("BIKE_C", ov, {}, s)
 check("انتخاب دستی توقف: هشدار برای مدیر", any(i["where"] == "انتخاب دستی توقف" for i in i5))
+def rejects(k, v):
+    try:
+        store.normalize_manual(k, v)
+        return False
+    except ValueError:
+        return True
+
+
+check("ورودی بازه‌ای مثل ۲۹-۳۰ رد می‌شود", rejects("humidity", "29-30"))
+check("رقم فارسی پذیرفته و یکدست می‌شود", store.normalize_manual("pressure_kpa", "۸۴٫۶") == "84.6")
+check("دمای ترمز خارج از محدوده رد می‌شود", rejects("wet_u_f_dry_temp", "1000"))
+check("دنده «-» برای موتور بدون دنده پذیرفته است", store.normalize_manual("wet_u_f_gear", "-") == "-")
+check("دنده نامعتبر رد می‌شود", rejects("wet_u_f_gear", "N"))
 print(f"\n{sum(RES)} از {len(RES)} مورد درست")
 sys.exit(0 if all(RES) else 1)

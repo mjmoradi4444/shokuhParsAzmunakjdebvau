@@ -1,5 +1,15 @@
 /* صفحه مدیر (نسخه ۴): وضعیت پرونده‌ها، انتخاب‌های دستی، کنترل اصالت، گزارش پرتال، بازکردن پرونده، تنظیمات */
 let M = {cases: [], open: null};
+const NA_FA = {comb: "ترمزگیری همزمان", wet: "همه آزمون‌های ترمز خیس", fade: "همه آزمون‌های اتلاف حرارت",
+  wet_u_f: "ترمز خیس بدون بار جلو", wet_u_r: "ترمز خیس بدون بار عقب", wet_l_f: "ترمز خیس تحت بار جلو", wet_l_r: "ترمز خیس تحت بار عقب",
+  fade_f: "اتلاف حرارت جلو", fade_r: "اتلاف حرارت عقب"};
+$("#navCases").innerHTML = ICON.list + "پرونده‌ها"; $("#navPhone").innerHTML = ICON.phone + "دسترسی گوشی کارشناسان";
+$("#navSettings").innerHTML = ICON.settings + "تنظیمات و کالیبراسیون"; $("#navPin").innerHTML = ICON.key + "تغییر رمز مدیر";
+$("#navExpert").innerHTML = ICON.edit + "صفحه کارشناس"; $("#refresh").innerHTML = ICON.refresh;
+$("#bottomnav").innerHTML = `<button class="on" onclick="scrollTo(0,0)">${ICON.list}پرونده‌ها</button><button id="bnPhone">${ICON.phone}گوشی‌ها</button>
+  <button id="bnSet">${ICON.settings}تنظیمات</button><button onclick="location.href='/'">${ICON.edit}کارشناس</button>`;
+$("#navCases").onclick = () => scrollTo(0, 0);
+document.addEventListener("click", e => { const m = e.target.closest(".modal"); if (m && (e.target === m || e.target.closest("[data-close]"))) m.classList.remove("on"); });
 const tok = sessionStorage.getItem("brake_v4_mgr"); if (tok) HEAD["X-Manager-Token"] = tok;
 
 async function start() {
@@ -31,20 +41,19 @@ async function loadCases() {
   try { M.cases = (await api("/api/manager/cases")).cases; }
   catch (e) { if (e.login) return location.reload(); return toast(e.message, true); }
   const c = M.cases.filter(x => !x.new);
-  $("#kpi").innerHTML = `
-    <div class="stat">پرونده<b class="num">${c.length}</b></div>
-    <div class="stat">ثبت نهایی<b class="num">${c.filter(x => x.locked && x.lock_valid).length}</b></div>
-    <div class="stat">انتخاب دستی توقف<b class="num" style="color:var(--warn)">${c.reduce((n, x) => n + (x.overrides || []).length, 0)}</b></div>
-    <div class="stat">خطای اصالت فایل<b class="num" style="color:var(--err)">${c.reduce((n, x) => n + (x.integrity_errors || []).length, 0)}</b></div>
-    <div class="stat">مغایرت با پرتال<b class="num" style="color:var(--err)">${c.reduce((n, x) => n + ((x.last_report || {}).discrepancies || []).length, 0)}</b></div>`;
+  const st = (l, v, col) => `<div class="stat ${v ? "hot" : "zero"}"><div class="l">${l}${v && col ? '<span class="dot" style="background:' + col + '"></span>' : ""}</div><div class="v num">${v}</div></div>`;
+  $("#kpi").innerHTML = st("پرونده", c.length) + st("ثبت نهایی", c.filter(x => x.locked && x.lock_valid).length)
+    + st("انتخاب دستی توقف", c.reduce((n, x) => n + (x.overrides || []).length, 0), "var(--warn)")
+    + st("خطای اصالت فایل", c.reduce((n, x) => n + (x.integrity_errors || []).length, 0), "var(--err)")
+    + st("مغایرت با پرتال", c.reduce((n, x) => n + ((x.last_report || {}).discrepancies || []).length, 0), "var(--err)");
   $("#cases").innerHTML = M.cases.map(x => `<tr data-b="${esc(x.bike)}" class="${M.open === x.bike ? "sel" : ""}" style="cursor:pointer">
     <td><bdi dir="ltr"><b>${esc(x.bike)}</b></bdi></td><td>${stChip(x)}</td>
-    <td>${x.locked ? `${esc(x.locked.by)}<div class="hint num">${esc(x.locked.at)}</div>` : "—"}</td>
-    <td>${(x.integrity || []).map(k => `<span title="${esc(k.name + ": " + k.text)}">${k.ok ? "✔" : "✘"}</span>`).join(" ") || "—"}</td>
-    <td class="num">${(x.overrides || []).length || "—"}</td>
-    <td class="num">${x.counts ? x.counts.errors : "—"}</td>
+    <td>${x.locked ? `${esc(x.locked.by)}<div class="hint num">${esc(x.locked.at.replace("T", " · ").slice(0, 18))}</div>` : "—"}</td>
+    <td>${x.integrity ? (x.integrity.every(k => k.ok) ? '<span class="chip ok">سالم</span>' : `<span class="chip err">${x.integrity.filter(k => !k.ok).length} مورد</span>`) : "—"}</td>
+    <td class="num">${(x.overrides || []).length ? `<span class="chip warn">${x.overrides.length}</span>` : "—"}</td>
+    <td>${x.entries ? `<span class="hint">گوشی ${x.entries.mobile || 0} · رایانه ${x.entries.desktop || 0}</span>` : "—"}</td>
     <td>${x.last_report ? `${x.last_report.discrepancies.length ? `<span class="chip err">${x.last_report.discrepancies.length} مغایرت</span>` : '<span class="chip ok">منطبق</span>'}<div class="hint">سفارش ${esc(x.last_report.order || "؟")}</div>` : '<span class="muted">ارسال نشده</span>'}</td>
-    <td class="num hint">${esc(x.updated || "")}</td></tr>`).join("");
+    <td class="num hint">${esc((x.updated || "").replace("T", " · ").slice(0, 18))}</td></tr>`).join("");
   document.querySelectorAll("#cases [data-b]").forEach(tr => tr.onclick = () => openCase(tr.dataset.b));
   if (M.open) openCase(M.open);
 }
@@ -56,7 +65,7 @@ async function openCase(bike) {
   let d; try { d = await api("/api/manager/case?bike=" + encodeURIComponent(bike)); } catch (e) { return toast(e.message, true); }
   const li = (lvl, t) => `<li class="${lvl}">${t}</li>`;
   $("#detail").innerHTML = `<div class="card">
-    <div class="toolbar"><h3 style="margin:0"><bdi dir="ltr">${esc(bike)}</bdi></h3>${stChip(d)}<div class="sp"></div>
+    <div class="card-h"><h2><bdi dir="ltr">${esc(bike)}</bdi></h2>${stChip(d)}<div class="sp"></div>
       <a class="btn" target="_blank" href="/api/export?fmt=html&bike=${encodeURIComponent(bike)}">نسخه چاپی</a>
       <a class="btn" href="/api/export?fmt=xlsx&bike=${encodeURIComponent(bike)}">اکسل کامل</a></div>
     <div class="checks">${d.integrity.map(c => `<div class="check ${c.ok ? "ok" : "no"}"><b>${c.ok ? "✔" : "✘"} ${esc(c.name)}</b>${esc(c.text)}</div>`).join("")}</div>
@@ -64,9 +73,13 @@ async function openCase(bike) {
     <div class="msec">انتخاب دستی توقف (برخلاف قاعده سامانه)</div>
     ${d.overrides.length ? `<ul class="issues">${d.overrides.map(o => li("warning", `<b>${esc(o.label)}</b>: ${esc(o.file)} #${o.stop}
       ${o.system ? ` (سامانه: ${esc(o.system.file)} #${o.system.stop})` : ""} — دلیل: «${esc(o.reason)}» — ${esc(o.by)} · <span class="num">${esc(o.at)}</span>`)).join("")}</ul>` : '<p class="hint">ندارد — همه توقف‌ها با قاعده ثابت سامانه انتخاب شده‌اند.</p>'}
-    ${d.na.length ? `<div class="msec">آزمون‌های «انجام نشده»</div><p class="hint">${d.na.map(esc).join("، ")}</p>` : ""}
+    <div class="msec">ورود اطلاعات روز آزمون</div>
+    <p class="hint">${d.entries.mobile || 0} مورد با گوشی کنار پیست · ${d.entries.desktop || 0} مورد پشت رایانه · ${d.entries.today || 0} مورد از «شرایط محیطی امروز»
+      ${d.entries.first ? ` · از <span class="num">${esc(d.entries.first.replace("T", " "))}</span> تا <span class="num">${esc(d.entries.last.replace("T", " "))}</span>` : ""}</p>
+    ${d.na.length ? `<div class="msec">آزمون‌های «انجام نشده»</div><p class="hint">${d.na.map(k => esc(NA_FA[k] || k)).join("، ")}</p>` : ""}
     <div class="msec">گزارش‌های پرتال</div>
-    ${d.portal_reports.length ? d.portal_reports.slice().reverse().map(p => `<div class="card" style="padding:8px 12px;margin-bottom:8px">
+    ${d.portal_reports.length ? d.portal_reports.slice().reverse().map(p => `<div class="group" style="padding:12px 16px">
+      ${(p.not_in_form || []).length > (p.total || 0) * 0.1 ? `<div class="alert warn" style="margin-bottom:8px">${p.not_in_form.length} فیلد در فرم پرتال پیدا نشد — شاید فرم پرتال تغییر کرده است.</div>` : ""}
       <span class="num">${esc(p.at)}</span> · سفارش <b>${esc(p.order || "؟")}</b> · پر شد ${p.filled} · از قبل همین ${p.same} ·
       ${p.discrepancies.length ? `<b style="color:var(--err)">${p.discrepancies.length} مغایرت</b>` : '<span style="color:var(--ok)">بدون مغایرت</span>'}
       ${p.discrepancies.length ? `<table class="rt" style="margin-top:6px"><thead><tr><th>فیلد</th><th>عدد قبلی پرتال</th><th>عدد سامانه</th></tr></thead><tbody>
@@ -85,8 +98,27 @@ async function openCase(bike) {
   };
 }
 $("#refresh").onclick = loadCases;
-$("#btnSettings").onclick = () => openSettings().catch(e => toast(e.message, true));
-$("#btnPin").onclick = async () => {
+$("#navSettings").onclick = $("#bnSet").onclick = () => openSettings().catch(e => toast(e.message, true));
+$("#navPhone").onclick = $("#bnPhone").onclick = () => phoneAccess().catch(e => toast(e.message, true));
+async function phoneAccess() {
+  const [s, info] = await Promise.all([api("/api/manager/settings"), api("/api/lan_info")]);
+  const on = !!s.settings.lan_access, url = (info.urls || [])[0];
+  let qr = ""; if (url && window.qrcode) { const q = qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({cellSize: 5, margin: 2}); }
+  $("#phoneBox").innerHTML = `<h3>دسترسی گوشی کارشناسان</h3>
+    <p class="hint">با روشن‌کردن، کارشناس‌ها می‌توانند با گوشی (روی همان وای‌فای این رایانه) کنار پیست اطلاعات روز آزمون را وارد کنند.
+      هر گوشی یک بار کد ورود را می‌خواهد. پرکردن پرتال و تنظیمات فقط روی همین رایانه است.</p>
+    <div class="alert ${on ? "ok" : "warn"}" style="margin:10px 0">${on ? "روشن است" : "خاموش است"}<div class="sp"></div>
+      <button class="btn small ${on ? "danger" : "primary"}" id="lanToggle">${on ? "خاموش کن" : "روشن کن"}</button></div>
+    <label class="hint">کد ورود گوشی‌ها ${info.has_code ? '<span class="chip ok">تعیین شده</span>' : '<span class="chip err">تعیین نشده</span>'}</label>
+    <div style="display:flex;gap:8px;margin:6px 0 14px"><input class="f num" id="lanCode" inputmode="numeric" placeholder="کد جدید (حداقل ۴ رقم)"><button class="btn" id="lanCodeSave">ذخیره کد</button></div>
+    ${on && url ? `<div class="qr"><div class="code">${qr}</div><div><b>آدرس گوشی</b><p class="num" style="font-size:17px;font-weight:800;margin:4px 0">${esc(url)}</p>
+      <p class="hint">اگر ویندوز درباره دسترسی پایتون به شبکه پرسید، «Allow» را بزنید (فقط شبکه خصوصی).</p></div></div>` : ""}
+    <div style="margin-top:14px"><button class="btn" data-close>بستن</button></div>`;
+  $("#lanToggle").onclick = async () => { try { await api("/api/manager/settings", {lan_access: !on}); phoneAccess(); } catch (e) { toast(e.message, true); } };
+  $("#lanCodeSave").onclick = async () => { try { await api("/api/manager/lan_code", {code: $("#lanCode").value.trim()}); toast("کد ذخیره شد"); phoneAccess(); } catch (e) { toast(e.message, true); } };
+  $("#mPhone").classList.add("on");
+}
+$("#navPin").onclick = async () => {
   const p = prompt("رمز جدید مدیر (حداقل ۴ کاراکتر):"); if (!p) return;
   try { await api("/api/manager/pin", {pin: p}); toast("رمز مدیر عوض شد"); } catch (e) { toast(e.message, true); }
 };
@@ -140,7 +172,7 @@ async function openSettings() {
     ${cs.map(c => `${esc(c.cert_no)} ${c.expired ? '<span class="chip err">منقضی</span>' : `<span class="chip ok">${c.days_left} روز اعتبار</span>`}`).join(" · ")}
     <br>گواهی خطای «نمایشگر» لودسل را نسبت به وزنه مرجع اصلاح می‌کند (حدود ۰٫۱٪). <b>ضریب تبدیل ولتاژ دیتالاگر به نیرو در گواهی نیست</b>
     و باید یک بار با ابزار زیر ساخته شود. تا ضریب وارد نشود، نیرو خالی می‌ماند یا باید دستی نوشته شود — سامانه عدد حدسی نمی‌سازد.
-    <div class="card" style="margin-top:10px;padding:10px">
+    <div class="group" style="margin-top:12px;padding:14px">
       <b>ساخت ضریب از یک فایل RUN</b>
       <ol class="hint" style="margin:6px 0">
         <li>دیتالاگر را روشن کنید و ضبط را شروع کنید (موتور ساکن).</li>

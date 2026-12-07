@@ -173,7 +173,22 @@ class Builder:
                      f"IF(Lc ≤ {_fmt(s_max)})", kind="verdict")
             res = None if ok_a is None or ok_s is None else (ok_a and ok_s)
             self.add(sec, f"{slot}_res", f"نتیجه {fa}", S.verdict(res), "", "هر دو شرط", kind="verdict")
+            if res is False and brake != "combined":
+                self.low_force_hint(sec, fa, brake, fN)
             self.prob(sec, slot, [(m, a_min, self.u["decel"], "min"), (Lc, s_max, self.u["distance"], "max")])
+
+    def low_force_hint(self, sec, fa, side, force):
+        """مردود با نیروی کم: راهنمایی برای تکرار آزمون — عدد ثبت‌شده هرگز عوض نمی‌شود."""
+        if force is None:
+            return
+        cert = str(self.st.get(f"cal_{side}_cert") or "")
+        kind = "hand" if (side == "front" or cert.startswith("LTD")) else "foot"
+        lim = S.CONTROL_FORCE_MAX[kind]
+        if force < 0.75 * lim:
+            self.issue("warning", sec,
+                       f"{fa} مردود شد و نیروی قسمت کنترل فقط {force:.0f} N بوده (حد مجاز {lim:.0f} N). "
+                       "اگر راکب ترمز را کامل نگرفته، آزمون باید دوباره انجام و فایل جدید ثبت شود؛ "
+                       "عدد این آزمون قابل تغییر نیست.")
 
     def prob(self, sec, slot, crit):
         ps = [S.probability_of_compliance(v, lim, u, k) for v, lim, u, k in crit]
@@ -234,6 +249,8 @@ class Builder:
             req = S.wet_min_decel(res["dry"]["m"])
             ok = None if req is None or res["wet"]["m"] is None else res["wet"]["m"] >= round(req, 2)
             self.add(sec, f"{grp}_res", f"نتیجه {fa}", S.verdict(ok), "", "IF(αmfdd خیس ≥ 0.6×αmfdd خشک)", kind="verdict")
+            if ok is False:
+                self.low_force_hint(sec, fa, side, res["wet"]["N"])
             if req is not None and res["wet"]["m"] is not None:
                 p = S.probability_of_compliance(res["wet"]["m"], req, self.u["decel"], "min")
                 self.add(sec, f"{grp}_pc", "احتمال انطباق", f"{p * 100:.0f}%", "", "JCGM 106", required=False,

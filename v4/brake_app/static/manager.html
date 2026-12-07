@@ -2,46 +2,63 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>گزارش مدیر — آزمون ترمز</title>
 <link rel="stylesheet" href="/static/style.css">
+<style>
+.msec{font-size:14px;font-weight:800;margin:20px 0 10px;display:flex;align-items:center;gap:8px}
+.msec::before{content:"";width:4px;height:16px;border-radius:4px;background:var(--brand)}
+#settingsForm{grid-template-columns:260px 1fr}
+#settingsForm select,#settingsForm input,#unName,#unReason{width:100%;border:1px solid var(--line-2);border-radius:12px;padding:9px 12px;background:#fff}
+.stats5{grid-template-columns:repeat(5,1fr)}
+@media (max-width:860px){.stats5{grid-template-columns:repeat(2,1fr)}#settingsForm{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
-<header>
-  <div>
-    <h1>گزارش مدیر — آزمون ترمز</h1>
-    <div class="sub">شکوه پارس آزمون · سامانه ساده · <span id="ver"></span></div>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><b>گزارش مدیر</b><span>سامانه آزمون ترمز · شکوه پارس آزمون</span></div>
+    <nav class="nav">
+      <button class="on" id="navCases"></button>
+      <button id="navPhone"></button>
+      <button id="navSettings"></button>
+      <button id="navPin"></button>
+      <a href="/" id="navExpert"></a>
+    </nav>
+    <div class="foot"><div class="hint" style="padding:0 8px" id="ver"></div></div>
+  </aside>
+  <div class="main">
+    <header class="topbar"><h1>گزارش مدیر</h1><div class="sp"></div>
+      <button class="btn iconbtn" id="refresh" title="بروزرسانی"></button></header>
+    <div class="content">
+      <div id="login" class="card" style="display:none;max-width:420px;margin:50px auto;text-align:center">
+        <h2 id="loginTitle" style="margin-bottom:6px"></h2>
+        <p class="hint" id="loginHint"></p>
+        <input id="pin" type="password" class="f" style="text-align:center;font-size:18px;margin:8px 0 14px">
+        <button class="btn primary big" style="width:100%" id="loginBtn">ورود</button>
+      </div>
+      <div id="mgrMain" style="display:none">
+        <div class="card"><div class="card-h"><h2>وضعیت کلی</h2></div><div class="stats stats5" id="kpi"></div></div>
+        <div class="card" style="padding:0;overflow:hidden">
+          <div class="card-h" style="padding:18px 22px 0"><h3>پرونده‌ها</h3><div class="sp"></div><span class="hint">برای جزئیات روی هر ردیف بزنید</span></div>
+          <table class="tbl"><thead><tr><th>موتورسیکلت</th><th>وضعیت</th><th>ثبت نهایی</th><th>اصالت فایل</th><th>انتخاب دستی</th><th>ورود اطلاعات</th><th>پرتال</th><th>آخرین تغییر</th></tr></thead>
+          <tbody id="cases"></tbody></table>
+        </div>
+        <div id="detail"></div>
+      </div>
+    </div>
   </div>
-  <div class="sp"></div>
-  <button class="btn ghost" id="btnPin">تغییر رمز</button>
-  <button class="btn ghost" id="btnSettings">تنظیمات و کالیبراسیون</button>
-</header>
-<main style="max-width:1200px;margin:0 auto">
-  <div id="login" class="card" style="display:none;max-width:420px;margin:60px auto">
-    <h3 id="loginTitle" style="margin-top:0"></h3>
-    <p class="hint" id="loginHint"></p>
-    <div style="display:flex;gap:8px"><input id="pin" type="password" style="flex:1;padding:7px 9px;border:1px solid var(--line);border-radius:6px">
-      <button class="btn primary" id="loginBtn">ورود</button></div>
-  </div>
-  <div id="mgrMain" style="display:none">
-    <div class="card"><div class="toolbar"><div class="stats" id="kpi"></div><div class="sp"></div><button class="btn" id="refresh">به‌روزرسانی</button></div>
-      <p class="hint" style="margin:0">هر ردیف یک موتورسیکلت است. روی ردیف بزنید تا جزئیات، انتخاب‌های دستی کارشناس با دلیل، و مقایسه با عددهای پرتال را ببینید.</p></div>
-    <div class="card" style="padding:0"><table>
-      <thead><tr><th>موتورسیکلت</th><th>وضعیت</th><th>ثبت نهایی</th><th>اصالت فایل</th><th>انتخاب دستی</th><th>خطا</th><th>پرتال</th><th>آخرین تغییر</th></tr></thead>
-      <tbody id="cases"></tbody></table></div>
-    <div id="detail"></div>
-  </div>
-</main>
-<div class="modal" id="mSettings"><div class="box">
-  <h3 style="margin-top:0">تنظیمات و کالیبراسیون</h3>
+</div>
+<nav class="bottomnav" id="bottomnav"></nav>
+<div class="modal" id="mSettings"><div class="box wide">
+  <h3>تنظیمات و کالیبراسیون</h3>
   <div class="form" id="settingsForm"></div>
-  <div class="hint" id="calHint"></div>
-  <div style="display:flex;gap:8px;justify-content:flex-start;margin-top:14px">
-    <button class="btn primary" id="saveSettings">ذخیره</button>
-    <button class="btn" data-close>بستن</button>
-  </div>
+  <div class="hint" id="calHint" style="margin-top:12px"></div>
+  <div style="display:flex;gap:8px;margin-top:14px"><button class="btn primary" id="saveSettings">ذخیره</button><button class="btn" data-close>بستن</button></div>
 </div></div>
+<div class="modal" id="mPhone"><div class="box" id="phoneBox"></div></div>
 <div class="toast" id="toast"></div>
+<script src="/static/vendor/qrcode.js"></script>
 <script src="/static/common.js"></script>
 <script src="/static/manager.js"></script>
 </body>
