@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ثبت خودکار نتایج آزمون ترمز</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>ثبت خودکار نتایج آزمون ترمز موتورسیکلت</h1>
+    <div class="sub">شکوه پارس آزمون · ISIRI 13263 (93/14/EEC) · <span id="ver"></span></div>
+  </div>
+  <div class="sp"></div>
+  <button class="btn ghost" id="btnUpload">افزودن فایل آزمون</button>
+  <button class="btn ghost" id="btnPortal">دکمه پرتال</button>
+  <button class="btn ghost" id="btnSettings">تنظیمات و کالیبراسیون</button>
+</header>
+<div class="layout">
+  <aside>
+    <h3>موتورسیکلت‌ها (پوشه‌های <span id="tdir" class="ltr"></span>)</h3>
+    <div id="bikes"></div>
+  </aside>
+  <main id="main">
+    <div class="empty">یک موتورسیکلت را از فهرست انتخاب کنید.<br>
+      فایل‌های RUN دیتالاگر مستقیم خوانده می‌شوند؛ نیازی به تبدیل به CSV نیست.</div>
+  </main>
+</div>
+
+<div class="modal" id="mPortal"><div class="box">
+  <h3 style="margin-top:0">پرکردن خودکار فرم پرتال</h3>
+  <ol class="hint" style="line-height:2">
+    <li><b>یک بار:</b> نوار بوک‌مارک مرورگر را روشن کنید (Ctrl+Shift+B) و دکمه آبی زیر را با ماوس روی آن نوار بکشید.</li>
+    <li>در پرتال، صفحه ویرایش نتایج آزمون ترمز همان موتورسیکلت را باز کنید.</li>
+    <li>روی بوک‌مارک «پرکردن فرم ترمز» بزنید و شماره پرونده را انتخاب کنید.</li>
+    <li>فیلدهای پرشده زرد می‌شوند. بررسی کنید، عکس‌ها را اضافه کنید و <b>ذخیره را خودتان بزنید</b>. این دکمه هرگز فرم را ذخیره نمی‌کند.</li>
+  </ol>
+  <p style="text-align:center;margin:16px 0"><a id="bmLink" class="btn primary" href="#">پرکردن فرم ترمز</a></p>
+  <p class="hint">این سامانه باید هنگام پرکردن روشن باشد. اگر مرورگر اجازه اتصال نداد، در صفحه پرونده دکمه «کپی برای پرتال» را بزنید و متن را در پنجره‌ای که بوک‌مارک باز می‌کند بچسبانید.</p>
+  <div style="display:flex;gap:8px"><button class="btn" data-close>بستن</button></div>
+</div></div>
+
+<div class="modal" id="mSettings"><div class="box">
+  <h3 style="margin-top:0">تنظیمات و کالیبراسیون</h3>
+  <div class="form" id="settingsForm"></div>
+  <div class="hint" id="calHint"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-start;margin-top:14px">
+    <button class="btn primary" id="saveSettings">ذخیره</button>
+    <button class="btn" data-close>بستن</button>
+  </div>
+</div></div>
+
+<div class="modal" id="mUpload"><div class="box">
+  <h3 style="margin-top:0">افزودن فایل‌های آزمون</h3>
+  <div class="form">
+    <label>پوشه موتورسیکلت</label>
+    <input id="upBike" list="bikeNames" placeholder="مثلاً: 002210 honda 150">
+    <datalist id="bikeNames"></datalist>
+  </div>
+  <p class="hint">فایل‌های <b>.RUN</b> دیتالاگر را بکشید و اینجا رها کنید. نام فایل نوع آزمون را مشخص می‌کند
+    (khoshk / khis ، babar / bibar ، glo / aghab ، tarkibi ، paye ، etlaf) — همان قرارداد فعلی پیست.</p>
+  <div class="drop" id="drop">فایل‌ها را اینجا رها کنید یا <button class="btn small" id="pick">انتخاب فایل</button>
+    <input type="file" id="fileInput" multiple accept=".RUN,.run,.csv" hidden></div>
+  <div id="upLog" class="hint"></div>
+  <div style="margin-top:12px"><button class="btn" data-close>بستن</button></div>
+</div></div>
+
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

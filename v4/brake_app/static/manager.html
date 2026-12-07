@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>گزارش مدیر — آزمون ترمز</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>گزارش مدیر — آزمون ترمز</h1>
+    <div class="sub">شکوه پارس آزمون · سامانه ساده · <span id="ver"></span></div>
+  </div>
+  <div class="sp"></div>
+  <button class="btn ghost" id="btnPin">تغییر رمز</button>
+  <button class="btn ghost" id="btnSettings">تنظیمات و کالیبراسیون</button>
+</header>
+<main style="max-width:1200px;margin:0 auto">
+  <div id="login" class="card" style="display:none;max-width:420px;margin:60px auto">
+    <h3 id="loginTitle" style="margin-top:0"></h3>
+    <p class="hint" id="loginHint"></p>
+    <div style="display:flex;gap:8px"><input id="pin" type="password" style="flex:1;padding:7px 9px;border:1px solid var(--line);border-radius:6px">
+      <button class="btn primary" id="loginBtn">ورود</button></div>
+  </div>
+  <div id="mgrMain" style="display:none">
+    <div class="card"><div class="toolbar"><div class="stats" id="kpi"></div><div class="sp"></div><button class="btn" id="refresh">به‌روزرسانی</button></div>
+      <p class="hint" style="margin:0">هر ردیف یک موتورسیکلت است. روی ردیف بزنید تا جزئیات، انتخاب‌های دستی کارشناس با دلیل، و مقایسه با عددهای پرتال را ببینید.</p></div>
+    <div class="card" style="padding:0"><table>
+      <thead><tr><th>موتورسیکلت</th><th>وضعیت</th><th>ثبت نهایی</th><th>اصالت فایل</th><th>انتخاب دستی</th><th>خطا</th><th>پرتال</th><th>آخرین تغییر</th></tr></thead>
+      <tbody id="cases"></tbody></table></div>
+    <div id="detail"></div>
+  </div>
+</main>
+<div class="modal" id="mSettings"><div class="box">
+  <h3 style="margin-top:0">تنظیمات و کالیبراسیون</h3>
+  <div class="form" id="settingsForm"></div>
+  <div class="hint" id="calHint"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-start;margin-top:14px">
+    <button class="btn primary" id="saveSettings">ذخیره</button>
+    <button class="btn" data-close>بستن</button>
+  </div>
+</div></div>
+<div class="toast" id="toast"></div>
+<script src="/static/common.js"></script>
+<script src="/static/manager.js"></script>
+</body>
+</html>

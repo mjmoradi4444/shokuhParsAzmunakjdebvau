@@ -1,0 +1,54 @@
+"""آزمون قواعد نسخه ۴ (روی پوشه موقت؛ پرونده‌های واقعی دست نمی‌خورند). اجرا: python -m brake_app.tests.test_v4"""
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+TMP = tempfile.mkdtemp()
+os.environ["BRAKE_CASES_DIR"] = TMP
+from brake_app import store, slots  # noqa: E402
+
+RES = []
+
+
+def check(name, ok):
+    RES.append(ok)
+    print(("✔ " if ok else "✘ ") + name)
+
+
+def stop(i, V, t, valid=True, brake="front"):
+    return {"id": i, "V": V, "t_start": t, "t_end": t + 5, "valid": valid, "brake": brake}
+
+
+tags = slots.parse_name("babar aghab glo.RUN")
+files = {"babar aghab glo.RUN": {"tags": tags, "stops": [stop(1, 63.5, 10), stop(2, 60.4, 50), stop(3, 59.2, 90),
+                                                         stop(4, 60.1, 130, valid=False)]}}
+a = slots.auto_assign(files, 60, 8, 3)
+check("نوع 0 جلو: نزدیک‌ترین سرعت معتبر به Vp (توقف ۲، نه ۴ نامعتبر)", a["t0_front"]["stop"] == 2)
+check("انتخاب دوباره همان جواب را می‌دهد (قطعی)", slots.auto_assign(files, 60, 8, 3) == a)
+heat = slots.parse_name("etlaf aghab glo.RUN")
+files2 = {"etlaf aghab glo.RUN": {"tags": heat, "stops": [stop(i, 60 + (i % 3) * 0.5, i * 60) for i in range(1, 11)]}}
+a2 = slots.auto_assign(files2, 60, 8, 3)
+check("اتلاف حرارت: پایه نهایی = آخرین توقف", a2["fade_f_final"]["stop"] == 10)
+check("اتلاف حرارت: پایه اولیه از فایل اتلاف = اولین توقف", a2["fade_f_init"]["stop"] == 1)
+
+meta = lambda sha, la=34.7884, lo=50.8003: {"sha256": sha, "latitude": la, "longitude": lo, "source_type": "RUN"}
+s = dict(store.load_settings())
+c1, i1 = store.integrity("BIKE_A", {"assign": {}}, {"x.RUN": {"meta": meta("aaa"), "error": None}}, s)
+check("فایل سالم در پیست: بدون خطا", not [i for i in i1 if i["level"] == "error"])
+c2, i2 = store.integrity("BIKE_A", {"assign": {}}, {"x.RUN": {"meta": meta("bbb", 35.70, 51.40), "error": None}}, s)
+check("فایل ضبط‌شده بیرون از پیست (تهران): خطا", any("کیلومتری پیست" in i["text"] for i in i2))
+c3, i3 = store.integrity("BIKE_A", {"assign": {}}, {"x.RUN": {"meta": meta("ccc"), "error": None},
+                                                    "copy.RUN": {"meta": meta("ccc"), "error": None}}, s)
+check("کپی یک فایل با نام دیگر در همان پرونده: خطا", any("دقیقاً همان فایل" in i["text"] for i in i3))
+store.tests_dir = lambda *_: Path(TMP)          # وانمود: فایل صاحب قبلی هنوز در پوشه‌اش هست
+(Path(TMP) / "BIKE_A").mkdir(exist_ok=True)
+(Path(TMP) / "BIKE_A" / "x.RUN").write_bytes(b"x")
+c4, i4 = store.integrity("BIKE_B", {"assign": {}}, {"y.RUN": {"meta": meta("aaa"), "error": None}}, s)
+check("فایل موتورسیکلت A در پرونده B: خطا", any("BIKE_A" in i["text"] for i in i4))
+ov = {"assign": {"t0_front": {"file": "y.RUN", "stop": 1, "auto": False, "reason": "آزمایش", "by": "x"}}}
+c5, i5 = store.integrity("BIKE_C", ov, {}, s)
+check("انتخاب دستی توقف: هشدار برای مدیر", any(i["where"] == "انتخاب دستی توقف" for i in i5))
+print(f"\n{sum(RES)} از {len(RES)} مورد درست")
+sys.exit(0 if all(RES) else 1)
