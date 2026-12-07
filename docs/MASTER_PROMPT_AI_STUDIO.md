@@ -96,10 +96,7 @@ Sort starts by index, measure each (section 6), and **drop** a stop if `V < 0.70
 
 **End `b`:** move forward while `v > 0.5`. Track the minimum speed. If speed rises more than 3 km/h above the minimum: if the minimum ≤ 0.1·V, end at the minimum and **extrapolate** the rest; else the stop is *released* (incomplete). For force stops, if no active sample for more than 1.0 s: if speed at the last active sample > 0.1·V → released; else remember the release speed (warning only). Abort as released after 25 s. `complete = (v[b] ≤ 0.5 or extrapolated) and not released`.
 
-**Start of L (rule `l_start = "vp"`, the lab's stated procedure):**
-1. *Effective start*: find the first index after `a` where `v ≤ 0.95·V0`; walk back while the local deceleration (speed difference over ±10 samples / 3.6 / dt) is > 0.3 m/s², but never before `a`. This removes the time when the rider's foot or hand only rests on the control.
-2. If `V0 = v[a] > Vp`: start at the first index where `v ≤ Vp`, if that is later than the effective start. Then **V = speed at that index** (≈ 60) and L starts there. Info note: "V and L counted from the moment speed reached 60, per lab procedure".
-3. Otherwise V = `v[a]`, L starts at the effective start.
+**Start of L (rule `l_start = "force"`, per the lab's written brake-test procedure):** L and V start at the moment the rider starts to activate the brake control (index `a`, the load-cell onset found above). When two controls are needed, the first control activated counts. V = speed at that moment, and amfdd uses that V. If the stop was found from the speed drop only (no load-cell signal), use `a` too and add a warning that L may be slightly short. (Older lab practice, `l_start = "vp"`: if V0 > Vp, count V and L from the moment speed reaches Vp. Keep it as a selectable setting.)
 
 **Values:**
 - `L = d[b] − d[startL]` (m). If extrapolated: `L += (v[b]/3.6)² / (2·amfdd)`.
@@ -219,6 +216,8 @@ Measurement uncertainty (lab report): decel `u = 0.0471 m/s²`, distance `u = 0.
 
 Nothing measured is typeable.
 
+Allowed test conditions: warn (not block) if ambient temperature is outside 4–45 °C or wind speed is above 5 m/s.
+
 ## 12. File-integrity controls
 
 1. Unreadable file → error.
@@ -260,11 +259,11 @@ Formulas (official lab report 0015793):
 - S_max: `(60,115) → 37.30`; `(60,75) → 54.00`; `(60,150.3) → 29.95`.
 
 Real file `002199 falat trail 200`, settings above:
-- `babar aghab glo.RUN`: stop 1 front V 59.94, L 31.04, Lc 31.10, amfdd 4.85, force 140.1 N → pass. Stop 2 rear V 59.95, L 38.71, Lc 38.77, amfdd 3.84, force 158 N → pass.
+- `babar aghab glo.RUN`: stop 1 front V 60.63, L 36.23, Lc 35.48, amfdd 4.85, force 140.1 N → pass. Stop 2 rear V 61.62, L 45.32, Lc 42.97, amfdd 3.82, force 158 N → pass.
 - `etlaf aghab glo.RUN`: 20 valid stops alternating front/rear. Auto: fade_f_init = #1, fade_f_final = #19, fade_r_init = #2, fade_r_final = #20.
-  - front: S2_max 84.22, Lc_final 54.39 → pass;
-  - rear: S2_max 90.73, Lc_final 67.11 → pass.
-- Wet unloaded rear: amfdd dry 2.34, wet 1.25 < 1.40 → **fail** (the system must report it honestly).
+  - front: S2_max 91.85, Lc_final 58.98 → pass;
+  - rear: S2_max 96.83, Lc_final 70.12 → pass.
+- Wet unloaded rear: amfdd dry 2.34, wet 1.24 < 1.40 → **fail** (the system must report it honestly).
 
 ## 15. Default settings (JSON)
 
@@ -272,7 +271,7 @@ Real file `002199 falat trail 200`, settings above:
 {"vp":60,"category":"motorcycle_2w","combined_mode":"loaded_alt","front_channel":6,"rear_channel":8,
  "cal_front_gain":2530.862,"cal_front_offset":-1.027,"cal_rear_gain":3971.696,"cal_rear_offset":0.002,
  "force_zero":"lab","rest_front_N":1.09,"rest_rear_N":7.78,"cal_front_cert":"LTD_R","cal_rear_cert":"LTP",
- "v_warn":3,"v_block":8,"l_start":"vp","u_decel":0.0471,"u_distance":0.036,"u_speed":0.411,
+ "v_warn":3,"v_block":8,"l_start":"force","u_decel":0.0471,"u_distance":0.036,"u_speed":0.411,
  "track_lat":34.7884,"track_lon":50.8003,"track_radius_m":1500}
 ```
 

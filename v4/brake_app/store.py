@@ -34,7 +34,7 @@ DEFAULT_SETTINGS = {
     "cal_rear_offset": 0,
     "v_warn": 3,
     "v_block": 8,
-    "l_start": "vp",           # شروع مسافت L: vp = از رسیدن سرعت به Vp (روال آزمایشگاه) · decel = شروع کاهش سرعت · force = اولین نیرو
+    "l_start": "force",        # از نسخه ۴٫۲ طبق دستورالعمل آزمایشگاه: مسافت توقف از لحظه فعال‌شدن کنترل ترمز           # شروع مسافت L: vp = از رسیدن سرعت به Vp (روال آزمایشگاه) · decel = شروع کاهش سرعت · force = اولین نیرو
     "cal_front_cert": "LTD_R",  # گواهی لودسل کانال جلو
     "cal_rear_cert": "LTP",     # گواهی لودسل کانال عقب (LTP پایی؛ LTD_L برای ترمز عقب دستی اسکوتر)
     "u_decel": 0.0471,         # عدم قطعیت شتاب منفی (m/s²) — همان عدد فرم پرتال
@@ -429,6 +429,23 @@ def evaluate(bike):
     res["counts"]["warnings"] = sum(1 for i in res["issues"] if i["level"] == "warning")
     res["approved"] = lk
     res["approval_valid"] = res["lock_valid"]
+    # شرایط محیطی مجاز (دستورالعمل آزمون ترمز شکوه پارس آزمون، بند ۲-۴): دمای محیط ۴ تا ۴۵ °C ، باد ≤ ۵ m/s
+    man = case.get("manual") or {}
+    try:
+        tamb = float(man.get("ambient_temp")) if man.get("ambient_temp") not in (None, "") else None
+    except ValueError:
+        tamb = None
+    try:
+        wind = float(man.get("wind")) if man.get("wind") not in (None, "") else None
+    except ValueError:
+        wind = None
+    if tamb is not None and not 4 <= tamb <= 45:
+        res["issues"].append({"level": "warning", "where": "شرایط محیطی",
+                              "text": f"دمای محیط {tamb:g} °C خارج از بازه مجاز آزمون (۴ تا ۴۵ °C) است"})
+    if wind is not None and wind > 5:
+        res["issues"].append({"level": "warning", "where": "شرایط محیطی",
+                              "text": f"سرعت باد {wind:g} m/s بیشتر از حد مجاز آزمون (۵ m/s) است"})
+    res["counts"]["warnings"] = sum(1 for i in res["issues"] if i["level"] == "warning")
     res["fingerprint"] = fp
     STATUS_CACHE[bike] = {"ready": res["ready"], "errors": res["counts"]["errors"],
                           "missing_manual": sum(1 for f in res["fields"] if f["source"] == "ورود دستی" and f["status"] == "missing"),

@@ -11,7 +11,7 @@
   "cal_rear_offset": 0.002,
   "v_warn": 3,
   "v_block": 8,
-  "l_start": "vp",
+  "l_start": "force",
   "cal_front_cert": "LTD_R",
   "cal_rear_cert": "LTP",
   "u_decel": 0.0471,

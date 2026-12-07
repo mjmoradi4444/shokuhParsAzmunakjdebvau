@@ -156,9 +156,9 @@ async function openSettings() {
     if (t === "cat") inp = `<select data-k="${k}">${Object.entries(j.categories).map(([ck, cl]) => `<option value="${ck}" ${s[k] === ck ? "selected" : ""}>${esc(cl)}</option>`).join("")}</select>`;
     else if (t === "comb") inp = `<select data-k="${k}"><option value="loaded_alt" ${s[k] === "loaded_alt" ? "selected" : ""}>۵٫۸ m/s² و ۲۹٫۹۵ m (یادآوری ۲ — روال فعلی آزمایشگاه)</option><option value="table" ${s[k] === "table" ? "selected" : ""}>جدول الف-۳ (۵٫۱ m/s²، k=132)</option></select>`;
     else if (t === "lstart") inp = `<select data-k="${k}">
-      <option value="vp" ${(s[k] || "vp") === "vp" ? "selected" : ""}>از رسیدن سرعت به Vp (۶۰) — روال آزمایشگاه</option>
-      <option value="decel" ${s[k] === "decel" ? "selected" : ""}>از شروع کاهش سرعت (نسخه ۲٫۱)</option>
-      <option value="force" ${s[k] === "force" ? "selected" : ""}>از اولین نیروی لودسل (نسخه ۲٫۰)</option></select>`;
+      <option value="force" ${(s[k] || "force") === "force" ? "selected" : ""}>از لحظه فعال‌شدن کنترل ترمز — طبق دستورالعمل آزمایشگاه (پیش‌فرض)</option>
+      <option value="vp" ${s[k] === "vp" ? "selected" : ""}>از رسیدن سرعت به Vp (۶۰) — روال قبلی</option>
+      <option value="decel" ${s[k] === "decel" ? "selected" : ""}>از شروع کاهش سرعت</option></select>`;
     else if (t === "fzero") inp = `<select data-k="${k}">
       <option value="lab" ${(s[k] || "lab") === "lab" ? "selected" : ""}>مثل نرم‌افزار Race Technology آزمایشگاه (منطبق با گزارش‌ها)</option>
       <option value="file" ${s[k] === "file" ? "selected" : ""}>صفر از حالت بی‌باری هر فایل (نیروی خالص)</option></select>`;
