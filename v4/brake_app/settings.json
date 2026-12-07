@@ -20,11 +20,5 @@
   "force_zero": "lab",
   "rest_front_N": 1.09,
   "rest_rear_N": 7.78,
-  "operator": "",
-  "track_lat": 34.7884,
-  "track_lon": 50.8003,
-  "track_radius_m": 1500.0,
-  "manager_pin_hash": "de8671b5744bc50a7397fb2542b4c57f0950a2679ae414c6f02f3aa7a39c9c51",
-  "lan_access": false,
-  "lan_code_hash": ""
+  "operator": ""
 }
