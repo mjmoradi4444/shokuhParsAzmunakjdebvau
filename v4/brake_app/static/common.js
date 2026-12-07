@@ -6,7 +6,7 @@ const BR = {front: "جلو", rear: "عقب", combined: "همزمان", unknown: 
 const HEAD = {};
 const lsGet0 = k => { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
 if (lsGet0("brake_lan_code")) HEAD["X-Access-Code"] = lsGet0("brake_lan_code");
-const P = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const P = d => `<svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = {
   list: P('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h10M7 17h6"/>'),
   gauge: P('<path d="M12 14l4-4"/><path d="M3.3 17a9 9 0 1 1 17.4 0"/><circle cx="12" cy="14" r="1.5"/>'),

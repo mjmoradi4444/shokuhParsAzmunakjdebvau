@@ -108,8 +108,8 @@ function caseSteps(b) {
     ["فرم پرتال", b.portal ? "done" : "", b.portal ? "ارسال شد" : "—"]];
   const cur = steps.findIndex(x => x[1] !== "done");
   return `<div class="steps">${steps.map((x, i) => `<div class="step ${x[1]} ${i === cur && !x[1] ? "cur" : ""}">
-    <div class="c">${x[1] === "done" ? ICON.check.replace("<svg", '<svg width="16" height="16"') : i + 1}</div>
-    <div class="t">${x[0]}</div><div class="s num">${esc(x[2])}</div></div>`).join("")}</div>`;
+    <div class="c">${x[1] === "done" ? ICON.check.replace('width="20" height="20"', 'width="16" height="16"') : i + 1}</div>
+    <div class="t">${x[0]}</div><div class="s">${esc(x[2])}</div></div>`).join("")}</div>`;
 }
 function renderList() {
   const bikes = S.bikes, cnt = k => bikes.filter(b => bState(b) === k).length;
@@ -144,7 +144,7 @@ function renderList() {
 // ---------------------------------------------------------------- پرونده
 const F = key => (S.data.result.fields.find(f => f.key === key) || {});
 const V = key => F(key).value;
-const verdict = v => v === "تایید" ? '<span class="chip ok">قبول</span>' : v === "مردود" ? '<span class="chip err">مردود</span>' : v === "کاربرد ندارد" ? '<span class="chip mute">انجام نشده</span>' : '<span class="chip mute">—</span>';
+const verdict = v => v === "تایید" ? '<span class="chip ok">قبول</span>' : v === "مردود" ? '<span class="chip err">مردود</span>' : v === "کاربرد ندارد" ? '<span class="chip mute">انجام نشده</span>' : "";
 const naKey = g => g === "type0" ? "comb" : g;
 const manualFields = () => S.data.result.fields.filter(f => f.source === "ورود دستی");
 
@@ -158,10 +158,10 @@ function caseHeader() {
                  ["lock", "ثبت نهایی", r.lock_valid ? "done" : lk ? "bad" : "", r.lock_valid ? "قفل شد" : r.ready ? "آماده" : "—"],
                  ["lock", "فرم پرتال", (S.data.case.portal_reports || []).length ? "done" : "", (S.data.case.portal_reports || []).length ? "ارسال شد" : "—"]];
   return `<div class="card">
-    <div class="card-h" style="margin-bottom:4px"><h2><bdi dir="ltr">${esc(S.bike)}</bdi></h2><span class="chip ${c}">${t}</span><div class="sp"></div>
+    <div class="card-h" style="margin-bottom:4px"><h2 class="casehead-name"><bdi dir="ltr">${esc(S.bike)}</bdi></h2><span class="chip ${c}">${t}</span><div class="sp"></div>
       <span class="hint">${Object.keys(S.data.files).length} فایل دستگاه</span></div>
     <div class="steps">${steps.map(([k, tt, st, sub], i) => `<div class="step ${st} ${S.tab === k && i < 3 && st !== "done" && st !== "bad" ? "cur" : ""}" data-go="${k}">
-      <div class="c">${st === "done" ? ICON.check.replace("<svg", '<svg width="16" height="16"') : i + 1}</div><div class="t">${tt}</div><div class="s">${sub}</div></div>`).join("")}</div>
+      <div class="c">${st === "done" ? ICON.check.replace('width="20" height="20"', 'width="16" height="16"') : i + 1}</div><div class="t">${tt}</div><div class="s">${sub}</div></div>`).join("")}</div>
   </div>`;
 }
 function renderCase() {
@@ -179,6 +179,10 @@ async function post(path, body) {
 // ---------- ۱) نتایج
 function tabResults() {
   const d = S.data, r = d.result, na = d.case.na || {}, locked = !!r.locked;
+  if (!Object.keys(d.files).length) return `<div class="card empty">
+    <div style="width:56px;height:56px;border-radius:18px;background:var(--brand-50);color:var(--brand);display:flex;align-items:center;justify-content:center;margin:0 auto 10px">${ICON.upload}</div>
+    <b>هنوز هیچ فایل دستگاهی برای این موتورسیکلت نیست.</b><br>فایل‌های RUN آزمون را اضافه کنید تا نتایج حساب شود.<br>
+    <button class="btn primary" style="margin-top:12px" onclick="uploadPanel()">${ICON.upload}افزودن فایل آزمون</button></div>`;
   const errs = r.issues.filter(i => i.level === "error");
   const groups = {};
   for (const s of d.slots) (groups[s.group] ||= []).push(s);

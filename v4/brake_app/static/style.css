@@ -239,3 +239,12 @@ html{background:#eaf2fd}
 .fld.wide{grid-column:span 2}
 @media (max-width:860px){.fld.wide{grid-column:1/-1}.fld.wide .opts{flex-wrap:nowrap}.fld.wide .opts button{flex:1;min-width:0;padding:0}}
 @media (max-width:860px){.pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-12px;padding-inline:12px}.pills::-webkit-scrollbar{display:none}.pill{flex:none}}
+/* اندازه پیش‌فرض همه آیکن‌ها — هیچ آیکنی بی‌اندازه نماند */
+svg.i{width:20px;height:20px;flex:none;display:inline-block;vertical-align:middle}
+.alert svg.i{width:22px;height:22px;margin-top:1px}
+.step .c svg.i{width:16px;height:16px}
+.content{max-width:1360px}
+.entry-b .fld label{min-height:2.6em;display:flex;align-items:flex-end}
+@media (max-width:860px){.casehead-name{display:none}}
+#settingsForm input[type=number],input.f.num{direction:ltr;text-align:left}
+input.f.num::placeholder{direction:rtl;text-align:right}
