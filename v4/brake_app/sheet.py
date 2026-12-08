@@ -149,7 +149,7 @@ i{{display:inline-block;width:11px;height:11px;border:1.3px solid #374151;border
   {chk("brake_front_type", [("دیسکی", "دیسکی"), ("کاسه‌ای", "کاسه‌ای")], "نوع ترمز جلو")}
   {chk("brake_rear_type", [("دیسکی", "دیسکی"), ("کاسه‌ای", "کاسه‌ای")], "نوع ترمز عقب")}
   <div class="fld"><label>سرعت آزمون Vp</label><div class="box"><span class="val"></span><span class="u">km/h</span></div>
-    <div class="h">حداکثر زیر ۴۵: نود درصد آن · بقیه: هشتاد درصد، نهایتاً ۶۰</div></div>
+    <div class="h">نود درصد حداکثر سرعت · سقف: موتور گازی ۴۰، بقیه ۶۰</div></div>
   {chk("category", CATS, "دسته موتور", wide=True).replace('class="fld w"', 'class="fld full"')}
 </div></section>
 
@@ -158,7 +158,7 @@ i{{display:inline-block;width:11px;height:11px;border:1.3px solid #374151;border
   {box("pressure_kpa", "فشار محیط", "Pa", hint="به پاسکال، مثلاً 84600")}{box("wind", "سرعت باد", "m/s")}
 </div></section>
 
-<section class="sec"><h3><span class="no">۳</span>آزمون نوع 0 — ترمز سرد، تحت بار<span class="skip">دمای اولیه حداکثر ۵۵ °C</span></h3><div class="grid">
+<section class="sec"><h3><span class="no">۳</span>آزمون نوع 0 — ترمز سرد، تحت بار<span class="skip">دمای اولیه ۵۵ تا ۱۰۰ °C</span></h3><div class="grid">
   {box("t0_temp_front", "دمای ترمز جلو", "°C")}{box("t0_temp_rear", "دمای ترمز عقب", "°C")}
   <div class="fld w"><label>ترمزگیری همزمان</label><div class="cks"><span class="ck"><i></i>انجام شد</span><span class="ck"><i></i>انجام نشد</span></div></div>
 </div><div class="files">نام فایل: <bdi dir="ltr" class="fn">babar aghab glo</bdi> (یا جدا: <bdi dir="ltr" class="fn">babar glo</bdi> و <bdi dir="ltr" class="fn">babar aghab</bdi>) · همزمان: <bdi dir="ltr" class="fn">tarkibi</bdi></div></section>

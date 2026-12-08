@@ -42,19 +42,24 @@ CONTROL_FORCE_MAX = {"hand": 200.0, "foot": 350.0}
 UNCERTAINTY = {"decel": 0.0186, "distance": 0.036, "speed": 0.411}
 
 
-# حداکثر دمای اولیه ترمز در آزمون نوع 0 (ترمز سرد) — پایین‌تر از آن قابل قبول است و فقط ثبت می‌شود
-T0_MAX_TEMP = 55.0
+# دمای اولیه ترمز: استاندارد ۱۳۲۶۳:۱۴۰۳ بند پ-۳-۲ (الف) → کمینه ۵۵ و بیشینه ۱۰۰ °C
+T0_MIN_TEMP, T0_MAX_TEMP = 55.0, 100.0
 
 
-def test_speed(vmax, vp_cap=60.0):
-    """سرعت آزمون Vp طبق روال آزمایشگاه (جلسه ۱۷ آذر ۱۴۰۵):
-      موتور کم‌سرعت (حداکثر سرعت کمتر از ۴۵ km/h، مثل موتور گازی) → 0.9 × Vmax
-      بقیه → کمترِ «0.8 × Vmax» و «60 km/h»"""
+MOPED_CATEGORIES = ("moped_2w", "moped_3w")      # L1 ، L2
+
+
+def test_speed(vmax, vp_cap=60.0, category=None):
+    """سرعت آزمون Vp — استاندارد ملی ۱۳۲۶۳:۱۴۰۳ (= UNECE R78) پیوست پ بند پ-۳-۲ (ب):
+      L1 ، L2 ، L6 (موتور گازی)   → کمترِ «40 km/h» و «0.9 × Vmax»
+      L3 ، L4 ، L5               → کمترِ «60 km/h» و «0.9 × Vmax»
+    اگر دسته موتور هنوز ثبت نشده: حداکثر سرعت کمتر از ۴۵ km/h یعنی موتور گازی."""
     if vmax is None:
         return None
     v = float(vmax)
-    vp = 0.9 * v if v < 45 else min(0.8 * v, float(vp_cap))
-    vp = round(vp, 1)
+    moped = category in MOPED_CATEGORIES if category else v < 45
+    cap = 40.0 if moped else float(vp_cap)
+    vp = round(min(0.9 * v, cap), 1)
     return int(vp) if float(vp).is_integer() else vp
 
 

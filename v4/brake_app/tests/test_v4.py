@@ -68,7 +68,8 @@ check("دنده نامعتبر رد می‌شود", rejects("wet_u_f_gear", "N")
 # --- جلسه ۱۷ آذر ۱۴۰۵
 from brake_app import standard as S2  # noqa: E402
 check("Vp: موتور ۱۲۰ km/h → ۶۰", S2.test_speed(120) == 60)
-check("Vp: موتور ۷۰ km/h → ۰٫۸×۷۰ = ۵۶", S2.test_speed(70) == 56)
+check("Vp: موتورسیکلت ۶۰ km/h → ۰٫۹×۶۰ = ۵۴ (استاندارد ۱۴۰۳)", S2.test_speed(60, category="motorcycle_2w") == 54)
+check("Vp: موتور گازی ۵۰ km/h → سقف ۴۰", S2.test_speed(50, category="moped_2w") == 40)
 check("Vp: موتور گازی ۴۴ km/h → ۰٫۹×۴۴ = ۳۹٫۶", S2.test_speed(44) == 39.6)
 check("Vp پرونده: بدون حداکثر سرعت = عدد تنظیمات", store.case_vp({"manual": {}}, {"vp": 60}) == 60)
 check("دنده CVT برای اسکوتر پذیرفته است", store.normalize_manual("wet_u_f_gear", "cvt") == "CVT")
@@ -79,7 +80,7 @@ c6, i6 = store.integrity("BIKE_D", {"assign": {}, "manual": {"remote_site": "پ�
 check("آزمون در شهرستان با ثبت محل: هشدار، نه خطا",
       not [i for i in i6 if i["level"] == "error"] and any("شهرستان" in i["text"] for i in i6))
 from brake_app import portal as P2  # noqa: E402
-b = P2.Builder({"manual": {"brake_rear_type": "کاسه‌ای", "vmax": "70"}, "assign": {}, "na": {}}, {}, dict(s, vp=56)).build()
+b = P2.Builder({"manual": {"brake_rear_type": "کاسه‌ای", "vmax": "70"}, "assign": {}, "na": {}}, {}, dict(s, vp=60)).build()
 fk = {f["key"]: f for f in b.fields}
 check("ترمز عقب کاسه‌ای: آزمون خیس عقب «کاربرد ندارد»", fk.get("wet_u_r_na", {}).get("value") == "کاربرد ندارد"
       and "wet_u_r_dry_V" not in fk)

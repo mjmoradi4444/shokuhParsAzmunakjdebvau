@@ -95,6 +95,7 @@ class Builder:
         elif dv > float(self.st.get("v_warn", 3)):
             self.issue("warning", where, f"سرعت آزمون {s['V']} km/h بیش از {self.st.get('v_warn', 3)} km/h با Vp فاصله دارد")
         want = SLOT_BY_KEY[slot][3]
+        self.check_force_max(slot, s, fname, where, want)
         if s["brake"] != want:
             self.issue("warning", where, f"نوع ترمز تشخیص‌داده‌شده «{s['brake']}» با این جایگاه («{want}») یکی نیست")
         tags = self.files[fname]["tags"]
@@ -193,13 +194,28 @@ class Builder:
                 self.low_force_hint(sec, fa, brake, fN)
             self.prob(sec, slot, [(m, a_min, self.u["decel"], "min"), (Lc, s_max, self.u["distance"], "max")])
 
+    def control_kind(self, side):
+        cert = str(self.st.get(f"cal_{side}_cert") or "")
+        return "hand" if (side == "front" or cert.startswith("LTD")) else "foot"
+
+    def check_force_max(self, slot, s, fname, where, want):
+        """نیروی قسمت کنترل بیش از حد مجاز استاندارد (دستی ۲۰۰ N ، پایی ۳۵۰ N) → این توقف معتبر نیست."""
+        for side in (("front", "rear") if want == "combined" else (want,)):
+            f = s.get(f"force_{side}_N")
+            if f is None:
+                continue
+            kind = self.control_kind(side)
+            lim = S.CONTROL_FORCE_MAX[kind]
+            if f > lim:
+                fa = "دستی" if kind == "hand" else "پایی"
+                self.issue("warning", where, f"{fname} #{s['id']}: نیروی کنترل {fa} {f:.1f} N بیشتر از حد مجاز استاندارد "
+                                             f"({lim:.0f} N) است — اگر اختلاف بیش از خطای لودسل است، آزمون با نیروی مجاز تکرار شود")
+
     def low_force_hint(self, sec, fa, side, force):
         """مردود با نیروی کم: راهنمایی برای تکرار آزمون — عدد ثبت‌شده هرگز عوض نمی‌شود."""
         if force is None:
             return
-        cert = str(self.st.get(f"cal_{side}_cert") or "")
-        kind = "hand" if (side == "front" or cert.startswith("LTD")) else "foot"
-        lim = S.CONTROL_FORCE_MAX[kind]
+        lim = S.CONTROL_FORCE_MAX[self.control_kind(side)]
         if force < 0.75 * lim:
             self.issue("warning", sec,
                        f"{fa} مردود شد و نیروی قسمت کنترل فقط {force:.0f} N بوده (حد مجاز {lim:.0f} N). "

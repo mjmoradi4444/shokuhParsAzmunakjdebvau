@@ -411,7 +411,7 @@ def case_vp(case, s):
         vmax = float(((case or {}).get("manual") or {}).get("vmax"))
     except (TypeError, ValueError):
         return s["vp"]
-    return test_speed(vmax, float(s.get("vp") or 60))
+    return test_speed(vmax, float(s.get("vp") or 60), ((case or {}).get("manual") or {}).get("category"))
 
 
 def settings_for(case, s=None):
@@ -496,16 +496,16 @@ def evaluate(bike):
     if wind is not None and wind > 5:
         res["issues"].append({"level": "warning", "where": "شرایط محیطی",
                               "text": f"سرعت باد {wind:g} m/s بیشتر از حد مجاز آزمون (۵ m/s) است"})
-    from .standard import T0_MAX_TEMP
+    from .standard import T0_MIN_TEMP, T0_MAX_TEMP
     for k, fa in (("t0_temp_front", "جلو"), ("t0_temp_rear", "عقب")):
         try:
             t = float(man.get(k)) if man.get(k) not in (None, "") else None
         except ValueError:
             t = None
-        if t is not None and t > T0_MAX_TEMP:
+        if t is not None and not T0_MIN_TEMP <= t <= T0_MAX_TEMP:
             res["issues"].append({"level": "warning", "where": "آزمون نوع 0",
-                                  "text": f"دمای اولیه ترمز {fa} {t:g} °C بیشتر از {T0_MAX_TEMP:g} °C است — "
-                                          "آزمون نوع 0 باید با ترمز سرد شروع شود"})
+                                  "text": f"دمای اولیه ترمز {fa} {t:g} °C خارج از بازه استاندارد ۱۳۲۶۳:۱۴۰۳ "
+                                          f"({T0_MIN_TEMP:g} تا {T0_MAX_TEMP:g} °C) است"})
     res["counts"]["warnings"] = sum(1 for i in res["issues"] if i["level"] == "warning")
     res["fingerprint"] = fp
     STATUS_CACHE[bike] = {"ready": res["ready"], "errors": res["counts"]["errors"],
