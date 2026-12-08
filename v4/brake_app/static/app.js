@@ -367,6 +367,9 @@ function saveOffline(key, value, el) {
   }
 }
 async function saveManual(key, value, el) {
+  // وقتی صفحه دوباره ساخته می‌شود، مرورگر برای خانه‌ای که فوکوس داشت «change» می‌فرستد — نادیده بگیر
+  if (!S.data || !S.bike || !document.contains(el || document.body)) return false;
+  if (String((S.data.case.manual || {})[key] ?? "") === String(value ?? "").trim()) return true;
   if (needWho()) return false;
   if (S.data.offline || !OFF.online) return saveOffline(key, value, el);
   try {
