@@ -247,7 +247,7 @@ const CAT_OPTS = [["motorcycle_2w", "موتورسیکلت دوچرخ (L3)"], ["m
 const WATER_OPTS = ["بله", "خیر", "-"];
 // برچسب کوتاه و ترتیب هر فیلد (عنوان گروه، آزمون و ترمز را از قبل می‌گوید)
 function fieldMeta(k) {
-  const M = {ambient_temp: ["دمای محیط", "°C"], humidity: ["رطوبت", "%"], pressure_kpa: ["فشار محیط", "kPa"], wind: ["سرعت باد", "m/s"],
+  const M = {ambient_temp: ["دمای محیط", "°C"], humidity: ["رطوبت", "%"], pressure_kpa: ["فشار محیط", "Pa"], wind: ["سرعت باد", "m/s"],
              t0_temp_front: ["دمای ترمز جلو", "°C"], t0_temp_rear: ["دمای ترمز عقب", "°C"],
              water_front: ["آب در کاسه ترمز جلو؟", ""], water_rear: ["آب در کاسه ترمز عقب؟", ""],
              vmax: ["حداکثر سرعت موتور", "km/h"], category: ["دسته موتور", ""], brake_front_type: ["نوع ترمز جلو", ""], brake_rear_type: ["نوع ترمز عقب", ""]};
@@ -310,7 +310,7 @@ function tabInfo() {
         هر عدد با نام شما و زمان ثبت ذخیره می‌شود. فقط <b>یک عدد</b> بنویسید، نه بازه.</p>
     </div>
     ${!locked && t && weatherEmpty ? `<div class="alert info weather-today">${ICON.sun}<div>شرایط محیطی امروز ساعت <b class="num">${esc((t.at || "").slice(11, 16))}</b> توسط ${esc(t.by)} ثبت شده:
-      <span class="num">${esc(t.values.ambient_temp ?? "—")}°C · ${esc(t.values.humidity ?? "—")}% · ${esc(t.values.pressure_kpa ?? "—")} kPa · ${esc(t.values.wind ?? "—")} m/s</span></div>
+      <span class="num">${esc(t.values.ambient_temp ?? "—")}°C · ${esc(t.values.humidity ?? "—")}% · ${esc(t.values.pressure_kpa ?? "—")} Pa · ${esc(t.values.wind ?? "—")} m/s</span></div>
       <div class="sp"></div><button class="btn small primary" id="useToday">استفاده برای این موتور</button></div>` : ""}
     ${Object.entries(secs).map(([sec, list], si) => {
       const m = list.filter(f => f.status === "missing").length;

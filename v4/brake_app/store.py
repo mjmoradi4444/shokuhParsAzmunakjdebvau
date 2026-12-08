@@ -378,6 +378,26 @@ def integrity(bike, case, files, s):
     return checks, issues
 
 
+def _pa(v):
+    """فشار ذخیره‌شده پیش از نسخه ۴٫۳ به کیلوپاسکال بود (مثل 84.6) — تبدیل به پاسکال."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return v
+    return f"{x * 1000:g}" if 0 < x < 200 else v
+
+
+def _migrate_pressure(case, bike, user=""):
+    """پرونده باز (قفل‌نشده) با فشار کیلوپاسکالی → پاسکال. پرونده قفل‌شده دست نمی‌خورد."""
+    m = case.get("manual") or {}
+    old = m.get("pressure_kpa")
+    if case.get("locked") or old in (None, "") or _pa(old) == old:
+        return
+    m["pressure_kpa"] = _pa(old)
+    audit(bike, "تبدیل واحد فشار محیط از کیلوپاسکال به پاسکال", {"from": old, "to": m["pressure_kpa"]}, user)
+    save_case(case)
+
+
 def case_vp(case, s):
     """سرعت آزمون همین موتور: از حداکثر سرعت ثبت‌شده؛ اگر هنوز ثبت نشده، عدد تنظیمات (۶۰)."""
     from .standard import test_speed
@@ -399,6 +419,7 @@ def open_case(bike, user=""):
     """پرونده را باز می‌کند. نسخه ۴: توقف‌ها همیشه با قاعده ثابت سامانه انتخاب می‌شوند؛
     فقط جایگاه‌هایی که کارشناس با ذکر دلیل عوض کرده دست نمی‌خورند. پرونده قفل‌شده تغییر نمی‌کند."""
     case = load_case(bike)
+    _migrate_pressure(case, bike, user)
     s = settings_for(case)
     files = analyse_bike(bike, s)
     fresh = not _case_path(bike).exists()
@@ -506,7 +527,7 @@ _FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫،", "0123
 NUM_RANGES = {            # کلید (یا پسوند) → (حداقل، حداکثر، عنوان)
     "ambient_temp": (-20, 60, "دمای محیط"),
     "humidity": (0, 100, "رطوبت"),
-    "pressure_kpa": (60, 110, "فشار محیط (کیلوپاسکال)"),
+    "pressure_kpa": (60000, 110000, "فشار محیط (پاسکال)"),   # نام کلید قدیمی مانده؛ واحد از نسخه ۴٫۳ پاسکال است
     "wind": (0, 40, "سرعت باد"),
     "_temp": (-20, 500, "دمای ترمز"),
     "_km": (0, 999999, "کیلومترشمار"),
@@ -561,6 +582,8 @@ def normalize_manual(key, value):
         x = float(v)
     except ValueError:
         raise ValueError(f"{name}: فقط یک عدد بنویسید (بازه یا متن مثل «۲۹-۳۰» پذیرفته نیست)")
+    if key == "pressure_kpa" and 60 <= x <= 110:
+        raise ValueError(f"فشار محیط را به پاسکال بنویسید، نه کیلوپاسکال (مثلاً {x * 1000:g} به‌جای {v})")
     if not lo <= x <= hi:
         raise ValueError(f"{name}: عدد {v} خارج از محدوده معقول ({lo} تا {hi}) است")
     return f"{x:g}"
@@ -578,7 +601,10 @@ def get_today_weather():
         d = json.loads(TODAY_FILE.read_text(encoding="utf-8")) if TODAY_FILE.exists() else {}
     except Exception:
         d = {}
-    return d.get(today_key())
+    cur = d.get(today_key())
+    if cur and cur.get("values", {}).get("pressure_kpa") not in (None, ""):
+        cur["values"]["pressure_kpa"] = _pa(cur["values"]["pressure_kpa"])
+    return cur
 
 
 def save_today_weather(values, user, bike):

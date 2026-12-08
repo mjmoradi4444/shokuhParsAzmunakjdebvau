@@ -59,7 +59,9 @@ def rejects(k, v):
 
 
 check("ورودی بازه‌ای مثل ۲۹-۳۰ رد می‌شود", rejects("humidity", "29-30"))
-check("رقم فارسی پذیرفته و یکدست می‌شود", store.normalize_manual("pressure_kpa", "۸۴٫۶") == "84.6")
+check("رقم فارسی پذیرفته و یکدست می‌شود (فشار به پاسکال)", store.normalize_manual("pressure_kpa", "۸۴۶۰۰") == "84600")
+check("فشار به کیلوپاسکال (۸۴٫۶) با پیام راهنما رد می‌شود", rejects("pressure_kpa", "84.6"))
+check("فشار کیلوپاسکالی قدیمی پرونده به پاسکال تبدیل می‌شود", store._pa("84.6") == "84600" and store._pa("84600") == "84600")
 check("دمای ترمز خارج از محدوده رد می‌شود", rejects("wet_u_f_dry_temp", "1000"))
 check("دنده «-» برای موتور بدون دنده پذیرفته است", store.normalize_manual("wet_u_f_gear", "-") == "-")
 check("دنده نامعتبر رد می‌شود", rejects("wet_u_f_gear", "N"))
