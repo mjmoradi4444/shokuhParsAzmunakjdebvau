@@ -204,9 +204,11 @@ function tabResults() {
   const THEAD = `<thead><tr><th>آزمون</th><th>فایل و شماره توقف</th><th class="n">V<small>km/h</small></th><th class="n">L<small>m</small></th>
     <th class="n">Lc<small>m</small></th><th class="n">αmfdd<small>m/s²</small></th><th class="n">نیرو<small>N</small></th><th class="n">نتیجه</th><th></th></tr></thead>`;
   const rows = Object.entries(groups).map(([g, slots]) => {
-    const skip = g !== "type0" && na[g];
-    const head = `<div class="group-h"><b>${esc(d.groups[g])}</b>${g !== "type0" ? (skip ? '<span class="chip mute">انجام نشده</span>' : verdict(V(g + "_res"))) : ""}
-      <div class="sp"></div>${locked ? "" : `<label class="na-toggle"><input type="checkbox" data-na="${naKey(g)}" ${na[naKey(g)] ? "checked" : ""}>
+    const man = d.case.manual || {};
+    const drum = /^wet_/.test(g) && man[`brake_${/_f$/.test(g) ? "front" : "rear"}_type`] === "کاسه‌ای";
+    const skip = g !== "type0" && (na[g] || drum);
+    const head = `<div class="group-h"><b>${esc(d.groups[g])}</b>${g !== "type0" ? (drum ? '<span class="chip mute">ترمز کاسه‌ای — آزمون خیس ندارد</span>' : skip ? '<span class="chip mute">انجام نشده</span>' : verdict(V(g + "_res"))) : ""}
+      <div class="sp"></div>${locked || drum ? "" : `<label class="na-toggle"><input type="checkbox" data-na="${naKey(g)}" ${na[naKey(g)] ? "checked" : ""}>
       ${g === "type0" ? "ترمزگیری همزمان انجام نشده" : "این آزمون انجام نشده"}</label>`}</div>`;
     if (skip) return `<div class="group">${head}</div>`;
     const body = slots.map(s => {
@@ -238,20 +240,25 @@ function tabResults() {
 }
 
 // ---------- ۲) اطلاعات روز آزمون
-const GEAR_OPTS = ["-", "1", "2", "3", "4", "5", "6"];
+const GEAR_OPTS = ["CVT", "-", "1", "2", "3", "4", "5", "6"];
+const BRAKE_OPTS = ["دیسکی", "کاسه‌ای"];
+const CAT_OPTS = [["motorcycle_2w", "موتورسیکلت دوچرخ (L3)"], ["moped_2w", "موتور گازی دوچرخ (L1)"], ["moped_3w", "موتور گازی سه‌چرخ (L2)"],
+                  ["sidecar", "موتورسیکلت با سایدکار (L4)"], ["motorcycle_3w", "موتورسیکلت سه‌چرخ (L5)"]];
 const WATER_OPTS = ["بله", "خیر", "-"];
 // برچسب کوتاه و ترتیب هر فیلد (عنوان گروه، آزمون و ترمز را از قبل می‌گوید)
 function fieldMeta(k) {
   const M = {ambient_temp: ["دمای محیط", "°C"], humidity: ["رطوبت", "%"], pressure_kpa: ["فشار محیط", "kPa"], wind: ["سرعت باد", "m/s"],
              t0_temp_front: ["دمای ترمز جلو", "°C"], t0_temp_rear: ["دمای ترمز عقب", "°C"],
-             water_front: ["آب در کاسه ترمز جلو؟", ""], water_rear: ["آب در کاسه ترمز عقب؟", ""]};
-  if (M[k]) return {label: M[k][0], unit: M[k][1], order: 0, opt: false};
+             water_front: ["آب در کاسه ترمز جلو؟", ""], water_rear: ["آب در کاسه ترمز عقب؟", ""],
+             vmax: ["حداکثر سرعت موتور", "km/h"], category: ["دسته موتور", ""], brake_front_type: ["نوع ترمز جلو", ""], brake_rear_type: ["نوع ترمز عقب", ""]};
+  if (k === "remote_site") return {label: "محل آزمون (فقط اگر غیر از پیست شکوهیه)", unit: "", order: 9, opt: true};
+  if (M[k]) return {label: M[k][0], unit: M[k][1], order: {brake_front_type: 1, brake_rear_type: 2, category: 3}[k] || 0, opt: false};
   if (/_dry_temp$/.test(k)) return {label: "دمای ترمز پیش از آزمون خشک", unit: "°C", order: 1, opt: false};
   if (/_wet_temp$/.test(k)) return {label: "دمای ترمز پیش از آزمون خیس", unit: "°C", order: 2, opt: false};
   if (/_init_temp$/.test(k)) return {label: "دمای ترمز — آزمون پایه اولیه", unit: "°C", order: 1, opt: false};
   if (/_final_temp$/.test(k)) return {label: "دمای ترمز — آزمون داغ (نهایی)", unit: "°C", order: 2, opt: false};
   if (/_gear$/.test(k)) return {label: "دنده", unit: "", order: 3, opt: false};
-  if (/_km$/.test(k)) return {label: "کیلومترشمار", unit: "km", order: 8, opt: true};
+  if (/_km$/.test(k)) return {label: "کیلومترشمار", unit: "km", order: 4, opt: false};
   if (/_init_note$/.test(k)) return {label: "ملاحظات آزمون پایه اولیه", unit: "", order: 9, opt: true};
   if (/_final_note$/.test(k)) return {label: "ملاحظات آزمون داغ", unit: "", order: 9, opt: true};
   return {label: "", unit: "", order: 5, opt: false};
@@ -263,17 +270,21 @@ function fieldHtml(f, locked) {
   const label = esc(m.label || f.label);
   let inp;
   if (locked) inp = `<div class="val num">${esc(cur || "—")}${cur && m.unit ? ` <small>${esc(m.unit)}</small>` : ""}</div>`;
+  else if (f.key === "category") inp = `<div class="opts cat">${CAT_OPTS.map(([o, t]) => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  else if (/^brake_(front|rear)_type$/.test(f.key)) inp = `<div class="opts">${BRAKE_OPTS.map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${o}</button>`).join("")}</div>`;
+  else if (f.key === "remote_site") inp = `<input class="f" data-man="${f.key}" value="${esc(cur)}" placeholder="مثلاً: پیست شهرستان … — خالی یعنی پیست شکوهیه">`;
   else if (/^water_/.test(f.key)) inp = `<div class="opts">${WATER_OPTS.map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${o}</button>`).join("")}</div>`;
-  else if (/_gear$/.test(f.key)) inp = `<div class="opts">${GEAR_OPTS.map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}" title="${o === "-" ? "بدون دنده (اسکوتر CVT یا برقی)" : "دنده " + o}">${o}</button>`).join("")}</div>
-      <div class="hint" style="margin-top:4px">«-» یعنی بدون دنده (اسکوتر CVT یا برقی)</div>`;
+  else if (/_gear$/.test(f.key)) inp = `<div class="opts">${GEAR_OPTS.map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}" title="${o === "-" ? "موتور برقی" : o === "CVT" ? "اسکوتر بدون دنده" : "دنده " + o}">${o}</button>`).join("")}</div>
+      <div class="hint" style="margin-top:4px">دنده‌ای: سبک‌ترین (آخرین) دنده · اسکوتر بدون دنده: CVT · برقی: «-»</div>`;
   else if (/_note$/.test(f.key)) inp = `<input class="f" data-man="${f.key}" value="${esc(cur)}" placeholder="اختیاری">`;
   else inp = `<div class="inp"><input class="f num" data-man="${f.key}" value="${esc(cur)}" inputmode="decimal" enterkeyhint="next" placeholder="${m.opt ? "اختیاری" : "—"}">${m.unit ? `<span class="u">${esc(m.unit)}</span>` : ""}</div>`;
-  const wide = (/_gear$/.test(f.key) || /_note$/.test(f.key)) && !locked ? " wide" : "";
+  const wide = (/_gear$/.test(f.key) || /_note$/.test(f.key) || f.key === "category" || f.key === "remote_site") && !locked ? " wide" : "";
   return `<div class="fld${wide} ${miss && !locked ? "missing" : ""} ${m.opt ? "opt" : ""}" data-fld="${f.key}"><label>${label}${miss && !locked ? ' <i class="req">لازم</i>' : ""}</label>${inp}</div>`;
 }
 function secTitle(f) {
   const k = f.key;
-  if (/^(ambient_temp|humidity|pressure_kpa|wind)$/.test(k)) return "شرایط محیطی امروز";
+  if (/^(vmax|category|brake_front_type|brake_rear_type)$/.test(k)) return "مشخصات موتورسیکلت — یک‌بار برای هر موتور";
+  if (/^(ambient_temp|humidity|pressure_kpa|wind|remote_site)$/.test(k)) return "شرایط محیطی امروز";
   if (/^t0_temp_/.test(k)) return "آزمون نوع صفر (ترمز سرد) — دمای ترمزها";
   if (/^water_/.test(k)) return "ترمز خیس — آب در کاسه ترمز";
   const w = k.match(/^wet_([ul])_([fr])_/);
@@ -309,6 +320,7 @@ function tabInfo() {
     }).join("")}
     ${!locked && !miss ? `<div style="text-align:center;margin:18px 0"><button class="btn primary big" data-tab="lock">ادامه: ثبت نهایی</button></div>` : ""}`;
 }
+const STRUCT_KEYS = ["vmax", "category", "brake_front_type", "brake_rear_type"];
 async function saveManual(key, value, el) {
   if (needWho()) return false;
   try {
@@ -318,7 +330,8 @@ async function saveManual(key, value, el) {
     const fs = manualFields(), miss = fs.filter(x => x.status === "missing").length;
     $("#prog").style.width = Math.round((fs.length - miss) / fs.length * 100) + "%";
     $("#missChip").className = "chip " + (miss ? "warn" : "ok"); $("#missChip").textContent = miss ? `${miss} مورد خالی` : "کامل";
-    if (!miss) render();
+    if (!miss || STRUCT_KEYS.includes(key)) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+    if (key === "vmax") toast(`سرعت آزمون این موتور: Vp = ${V("vp")} km/h`);
     return true;
   } catch (e) {
     toast(e.message, true);

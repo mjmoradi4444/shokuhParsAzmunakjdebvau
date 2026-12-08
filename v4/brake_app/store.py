@@ -37,7 +37,7 @@ DEFAULT_SETTINGS = {
     "l_start": "force",        # از نسخه ۴٫۲ طبق دستورالعمل آزمایشگاه: مسافت توقف از لحظه فعال‌شدن کنترل ترمز           # شروع مسافت L: vp = از رسیدن سرعت به Vp (روال آزمایشگاه) · decel = شروع کاهش سرعت · force = اولین نیرو
     "cal_front_cert": "LTD_R",  # گواهی لودسل کانال جلو
     "cal_rear_cert": "LTP",     # گواهی لودسل کانال عقب (LTP پایی؛ LTD_L برای ترمز عقب دستی اسکوتر)
-    "u_decel": 0.0471,         # عدم قطعیت شتاب منفی (m/s²) — همان عدد فرم پرتال
+    "u_decel": 0.0186,         # عدم قطعیت شتاب منفی (m/s²) — هر سال پس از کالیبراسیون دستگاه به‌روز می‌شود (۱۴۰۵: 0.0186)
     "u_distance": 0.036,       # عدم قطعیت مسافت (m)
     "u_speed": 0.411,          # عدم قطعیت سرعت (km/h)
     "force_zero": "lab",        # lab = مثل نرم‌افزار RT آزمایشگاه (بدون صفرکردن + نیروی سکون) · file = صفر از حالت بی‌باری هر فایل
@@ -47,7 +47,7 @@ DEFAULT_SETTINGS = {
     # نسخه ۴ — کنترل اصالت فایل
     "track_lat": 34.7884,       # مرکز پیست (شکوهیه قم) — از GPS فایل‌های RUN واقعی
     "track_lon": 50.8003,
-    "track_radius_m": 1500,     # فایل RUN ضبط‌شده بیرون از این شعاع پذیرفته نمی‌شود
+    "track_radius_m": 1500,     # فایل RUN بیرون از این شعاع: خطا، مگر کارشناس «محل آزمون» دیگری ثبت کرده باشد (هشدار)
     "manager_pin_hash": "",     # رمز مدیر (فقط هش ذخیره می‌شود)
     # دسترسی گوشی کارشناسان از شبکه محلی (وای‌فای آزمایشگاه)
     "lan_access": False,
@@ -341,6 +341,7 @@ def integrity(bike, case, files, s):
         lat0, lon0, rad = float(s["track_lat"]), float(s["track_lon"]), float(s["track_radius_m"])
     except (TypeError, ValueError, KeyError):
         lat0 = None
+    site = str(((case or {}).get("manual") or {}).get("remote_site") or "").strip()
     for n, f in runs.items():
         la, lo = f["meta"].get("latitude"), f["meta"].get("longitude")
         if la is None or lo is None:
@@ -350,14 +351,20 @@ def integrity(bike, case, files, s):
             dm = _dist_m(la, lo, lat0, lon0)
             if dm > rad:
                 far.append(n)
-                issues.append({"level": "error", "where": W,
-                               "text": f"فایل «{n}» در {dm / 1000:.1f} کیلومتری پیست ضبط شده (GPS {la}, {lo}) — "
-                                       f"حد مجاز {rad:g} متر"})
+                if site:
+                    issues.append({"level": "warning", "where": W,
+                                   "text": f"فایل «{n}» در {dm / 1000:.1f} کیلومتری پیست شکوهیه ضبط شده (GPS {la}, {lo}) — "
+                                           f"کارشناس محل آزمون را «{site}» ثبت کرده است"})
+                else:
+                    issues.append({"level": "error", "where": W,
+                                   "text": f"فایل «{n}» در {dm / 1000:.1f} کیلومتری پیست شکوهیه ضبط شده (GPS {la}, {lo}) — "
+                                           f"اگر آزمون در جای دیگری (مثلاً شهرستان) انجام شده، «محل آزمون» را در اطلاعات روز آزمون بنویسید"})
     for n in nogps:
         issues.append({"level": "warning", "where": W, "text": f"فایل «{n}» موقعیت GPS ندارد؛ محل ضبط قابل کنترل نیست"})
     checks.append({"name": "ضبط در پیست (GPS)", "ok": not far and not nogps,
                    "text": "همه فایل‌ها در محدوده پیست ضبط شده‌اند" if not far and not nogps
-                   else f"{len(far)} فایل بیرون از پیست · {len(nogps)} فایل بدون GPS"})
+                   else (f"آزمون در «{site}» — " if site and far else "") +
+                        f"{len(far)} فایل بیرون از پیست شکوهیه · {len(nogps)} فایل بدون GPS"})
     # انتخاب دستی توقف
     ov = [(k, a) for k, a in (case.get("assign") or {}).items() if a and not a.get("auto")]
     from .slots import SLOT_BY_KEY
@@ -371,12 +378,29 @@ def integrity(bike, case, files, s):
     return checks, issues
 
 
+def case_vp(case, s):
+    """سرعت آزمون همین موتور: از حداکثر سرعت ثبت‌شده؛ اگر هنوز ثبت نشده، عدد تنظیمات (۶۰)."""
+    from .standard import test_speed
+    try:
+        vmax = float(((case or {}).get("manual") or {}).get("vmax"))
+    except (TypeError, ValueError):
+        return s["vp"]
+    return test_speed(vmax, float(s.get("vp") or 60))
+
+
+def settings_for(case, s=None):
+    s = dict(s or load_settings())
+    s["vp_default"] = s["vp"]
+    s["vp"] = case_vp(case, s)
+    return s
+
+
 def open_case(bike, user=""):
     """پرونده را باز می‌کند. نسخه ۴: توقف‌ها همیشه با قاعده ثابت سامانه انتخاب می‌شوند؛
     فقط جایگاه‌هایی که کارشناس با ذکر دلیل عوض کرده دست نمی‌خورند. پرونده قفل‌شده تغییر نمی‌کند."""
-    s = load_settings()
-    files = analyse_bike(bike, s)
     case = load_case(bike)
+    s = settings_for(case)
+    files = analyse_bike(bike, s)
     fresh = not _case_path(bike).exists()
     if case.get("locked"):
         return case, files, s
@@ -445,6 +469,16 @@ def evaluate(bike):
     if wind is not None and wind > 5:
         res["issues"].append({"level": "warning", "where": "شرایط محیطی",
                               "text": f"سرعت باد {wind:g} m/s بیشتر از حد مجاز آزمون (۵ m/s) است"})
+    from .standard import T0_MAX_TEMP
+    for k, fa in (("t0_temp_front", "جلو"), ("t0_temp_rear", "عقب")):
+        try:
+            t = float(man.get(k)) if man.get(k) not in (None, "") else None
+        except ValueError:
+            t = None
+        if t is not None and t > T0_MAX_TEMP:
+            res["issues"].append({"level": "warning", "where": "آزمون نوع 0",
+                                  "text": f"دمای اولیه ترمز {fa} {t:g} °C بیشتر از {T0_MAX_TEMP:g} °C است — "
+                                          "آزمون نوع 0 باید با ترمز سرد شروع شود"})
     res["counts"]["warnings"] = sum(1 for i in res["issues"] if i["level"] == "warning")
     res["fingerprint"] = fp
     STATUS_CACHE[bike] = {"ready": res["ready"], "errors": res["counts"]["errors"],
@@ -476,8 +510,11 @@ NUM_RANGES = {            # کلید (یا پسوند) → (حداقل، حدا�
     "wind": (0, 40, "سرعت باد"),
     "_temp": (-20, 500, "دمای ترمز"),
     "_km": (0, 999999, "کیلومترشمار"),
+    "vmax": (15, 350, "حداکثر سرعت موتور"),
 }
-GEAR_VALUES = ("-", "1", "2", "3", "4", "5", "6", "7")
+GEAR_VALUES = ("-", "CVT", "1", "2", "3", "4", "5", "6", "7")
+BRAKE_TYPES = ("دیسکی", "کاسه‌ای")
+CATEGORY_KEYS = ("motorcycle_2w", "moped_2w", "moped_3w", "sidecar", "motorcycle_3w")
 WATER_VALUES = ("بله", "خیر", "-")
 WEATHER_KEYS = ("ambient_temp", "humidity", "pressure_kpa", "wind")
 
@@ -498,8 +535,19 @@ def normalize_manual(key, value):
     if v == "":
         return ""
     if key.endswith("_gear"):
+        if v.upper() == "CVT":
+            v = "CVT"
         if v not in GEAR_VALUES:
-            raise ValueError("دنده: یک عدد ۱ تا ۷، یا «-» برای موتور بدون دنده (اسکوتر CVT / برقی)")
+            raise ValueError("دنده: عدد ۱ تا ۷ (سبک‌ترین دنده)، «CVT» برای اسکوتر بدون دنده، یا «-» برای موتور برقی")
+        return v
+    if key in ("brake_front_type", "brake_rear_type"):
+        v = v.replace("ي", "ی").replace("ك", "ک").replace("کاسه ای", "کاسه‌ای")
+        if v not in BRAKE_TYPES:
+            raise ValueError("نوع ترمز: «دیسکی» یا «کاسه‌ای»")
+        return v
+    if key == "category":
+        if v not in CATEGORY_KEYS:
+            raise ValueError("دسته موتور نامعتبر است")
         return v
     if key.startswith("water_"):
         if v not in WATER_VALUES:

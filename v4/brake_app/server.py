@@ -238,7 +238,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/case":
                 return self.send_json(case_payload(q["bike"]))
             if u.path == "/api/chart":
-                s = store.load_settings()
+                s = store.settings_for(store.load_case(q["bike"], create=True))
                 p = store.tests_dir(s) / q["bike"] / q["file"]
                 f = store.analyse_file(p, s, with_chart=True)
                 return self.send_json({"chart": f["chart"], "stops": f["stops"], "anomalies": f["anomalies"],

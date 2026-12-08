@@ -125,7 +125,7 @@ $("#navPin").onclick = async () => {
 
 const SET_FIELDS = [
   ["tests_dir", "پوشه فایل‌های آزمون", "text"],
-  ["vp", "سرعت توصیه‌شده آزمون Vp (km/h)", "number"],
+  ["vp", "سقف سرعت آزمون Vp (km/h) — Vp هر موتور از حداکثر سرعتش حساب می‌شود", "number"],
   ["category", "دسته وسیله نقلیه", "cat"],
   ["combined_mode", "حد ترمزگیری همزمان", "comb"],
   ["front_channel", "شماره ورودی آنالوگ لودسل جلو (دست)", "number"],
@@ -140,7 +140,7 @@ const SET_FIELDS = [
   ["v_block", "توقف ثبت در انحراف سرعت (km/h)", "number"],
   ["l_start", "نقطه شروع مسافت توقف L", "lstart"],
   ["force_zero", "روش صفر نیروی لودسل", "fzero"],
-  ["u_decel", "عدم قطعیت شتاب منفی (m/s²)", "number"],
+  ["u_decel", "عدم قطعیت شتاب منفی (m/s²) — هر سال پس از کالیبراسیون (۱۴۰۵: 0.0186)", "number"],
   ["u_distance", "عدم قطعیت مسافت (m)", "number"],
   ["u_speed", "عدم قطعیت سرعت (km/h)", "number"],
   ["rest_front_N", "نیروی سکون لودسل دست در RT (N)", "number"],

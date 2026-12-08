@@ -38,7 +38,24 @@ CATEGORIES = {
 # حداکثر نیروی مجاز قسمت کنترل (N): اهرم دستی ۲۰۰ ، پدال پایی ۳۵۰
 CONTROL_FORCE_MAX = {"hand": 200.0, "foot": 350.0}
 
-UNCERTAINTY = {"decel": 0.0471, "distance": 0.036, "speed": 0.411}
+# عدم قطعیت شتاب منفی هر سال با کالیبراسیون دستگاه عوض می‌شود (۱۴۰۵: 0.0186 ؛ سال قبل 0.0471) — از تنظیمات مدیر
+UNCERTAINTY = {"decel": 0.0186, "distance": 0.036, "speed": 0.411}
+
+
+# حداکثر دمای اولیه ترمز در آزمون نوع 0 (ترمز سرد) — پایین‌تر از آن قابل قبول است و فقط ثبت می‌شود
+T0_MAX_TEMP = 55.0
+
+
+def test_speed(vmax, vp_cap=60.0):
+    """سرعت آزمون Vp طبق روال آزمایشگاه (جلسه ۱۷ آذر ۱۴۰۵):
+      موتور کم‌سرعت (حداکثر سرعت کمتر از ۴۵ km/h، مثل موتور گازی) → 0.9 × Vmax
+      بقیه → کمترِ «0.8 × Vmax» و «60 km/h»"""
+    if vmax is None:
+        return None
+    v = float(vmax)
+    vp = 0.9 * v if v < 45 else min(0.8 * v, float(vp_cap))
+    vp = round(vp, 1)
+    return int(vp) if float(vp).is_integer() else vp
 
 
 def r2(x):

@@ -63,5 +63,24 @@ check("رقم فارسی پذیرفته و یکدست می‌شود", store.norm
 check("دمای ترمز خارج از محدوده رد می‌شود", rejects("wet_u_f_dry_temp", "1000"))
 check("دنده «-» برای موتور بدون دنده پذیرفته است", store.normalize_manual("wet_u_f_gear", "-") == "-")
 check("دنده نامعتبر رد می‌شود", rejects("wet_u_f_gear", "N"))
+# --- جلسه ۱۷ آذر ۱۴۰۵
+from brake_app import standard as S2  # noqa: E402
+check("Vp: موتور ۱۲۰ km/h → ۶۰", S2.test_speed(120) == 60)
+check("Vp: موتور ۷۰ km/h → ۰٫۸×۷۰ = ۵۶", S2.test_speed(70) == 56)
+check("Vp: موتور گازی ۴۴ km/h → ۰٫۹×۴۴ = ۳۹٫۶", S2.test_speed(44) == 39.6)
+check("Vp پرونده: بدون حداکثر سرعت = عدد تنظیمات", store.case_vp({"manual": {}}, {"vp": 60}) == 60)
+check("دنده CVT برای اسکوتر پذیرفته است", store.normalize_manual("wet_u_f_gear", "cvt") == "CVT")
+check("نوع ترمز «کاسه ای» یکدست می‌شود", store.normalize_manual("brake_rear_type", "کاسه ای") == "کاسه‌ای")
+check("عدم قطعیت شتاب ۱۴۰۵ = 0.0186", S2.UNCERTAINTY["decel"] == 0.0186)
+c6, i6 = store.integrity("BIKE_D", {"assign": {}, "manual": {"remote_site": "پیست شهرستان"}},
+                         {"z.RUN": {"meta": meta("ddd", 35.70, 51.40), "error": None}}, s)
+check("آزمون در شهرستان با ثبت محل: هشدار، نه خطا",
+      not [i for i in i6 if i["level"] == "error"] and any("شهرستان" in i["text"] for i in i6))
+from brake_app import portal as P2  # noqa: E402
+b = P2.Builder({"manual": {"brake_rear_type": "کاسه‌ای", "vmax": "70"}, "assign": {}, "na": {}}, {}, dict(s, vp=56)).build()
+fk = {f["key"]: f for f in b.fields}
+check("ترمز عقب کاسه‌ای: آزمون خیس عقب «کاربرد ندارد»", fk.get("wet_u_r_na", {}).get("value") == "کاربرد ندارد"
+      and "wet_u_r_dry_V" not in fk)
+check("ترمز جلو دیسکی: آزمون خیس جلو لازم است و کیلومترشمار اجباری", fk["wet_u_f_km"]["status"] == "missing")
 print(f"\n{sum(RES)} از {len(RES)} مورد درست")
 sys.exit(0 if all(RES) else 1)

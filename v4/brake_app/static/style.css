@@ -300,3 +300,6 @@ table.ov-t td.src bdi{margin-top:0}
 .show-m{display:none!important}
 @media (max-width:860px){.topbar .show-m{display:inline-flex!important}}
 #userM.need{border-color:#f59e0b;color:#b45309;background:#fff7ed}
+.fld[data-fld="category"]{grid-column:1/-1}
+.opts.cat{flex-wrap:wrap!important}.opts.cat button{width:auto!important;flex:0 0 auto!important;height:auto!important;min-height:42px;padding:6px 14px!important;font-size:13px;line-height:1.5;white-space:normal}
+@media (max-width:860px){.opts.cat button{flex:1 1 calc(50% - 6px)!important}}

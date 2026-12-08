@@ -28,6 +28,10 @@ class Builder:
         if self.vp.is_integer():
             self.vp = int(self.vp)
         self.cat = self.m.get("category") or settings.get("category", "motorcycle_2w")
+        if self.cat not in S.CATEGORIES:
+            self.cat = "motorcycle_2w"
+        self.vp_src = (f"از حداکثر سرعت {self.m.get('vmax')} km/h" if self.m.get("vmax") not in (None, "")
+                       else "تنظیمات (حداکثر سرعت ثبت نشده)")
         self.u = {k: float(settings.get(f"u_{k}") or S.UNCERTAINTY[k]) for k in S.UNCERTAINTY}
 
     # ---------------------------------------------------------------- کمکی‌ها
@@ -40,6 +44,9 @@ class Builder:
 
     def issue(self, level, where, text):
         self.issues.append({"level": level, "where": where, "text": text})
+
+    def drum(self, side):
+        return self.man(f"brake_{side}_type") == "کاسه‌ای"
 
     def na(self, group):
         return bool(self.case.get("na", {}).get(group))
@@ -110,9 +117,18 @@ class Builder:
         return self
 
     def sec_general(self):
+        vsec = "مشخصات موتورسیکلت (یک‌بار برای هر موتور)"
+        self.add(vsec, "vmax", "حداکثر سرعت موتور (km/h) — اندازه‌گیری‌شده در اولین مراجعه", self.man("vmax"), "km/h", "ورود دستی")
+        self.add(vsec, "category", "دسته موتور (طبق استاندارد)", self.man("category"), source="ورود دستی", kind="text")
+        self.add(vsec, "brake_front_type", "نوع ترمز جلو", self.man("brake_front_type"), source="ورود دستی", kind="text")
+        self.add(vsec, "brake_rear_type", "نوع ترمز عقب", self.man("brake_rear_type"), source="ورود دستی", kind="text")
         sec = "اطلاعات کلی و مشخصات (یک‌بار برای هر پرونده)"
         for key, label, req in GENERAL_FIELDS:
             self.add(sec, key, label, self.man(key), source="ورود دستی", required=req, kind="text")
+        self.add(sec, "remote_site", "محل آزمون (فقط اگر غیر از پیست شکوهیه)", self.man("remote_site"),
+                 source="ورود دستی", required=False, kind="text")
+        if self.man("vmax") is None:
+            self.issue("warning", vsec, f"حداکثر سرعت موتور ثبت نشده — سرعت آزمون Vp فعلاً {self.vp:g} km/h فرض شده است")
 
     def sec_limits(self):
         sec = "بند ۱-۲ و ۲-۱ — حدود پذیرش (محاسبه از استاندارد)"
@@ -121,7 +137,7 @@ class Builder:
         a_c, s_c = S.limits(self.cat, "combined", self.vp, self.st.get("combined_mode", "loaded_alt"))
         self.lim = {"front": (a_f, s_f), "rear": (a_r, s_r), "combined": (a_c, s_c)}
         src = f"ISIRI 13263 — {S.CATEGORIES[self.cat]['label']}"
-        self.add(sec, "vp", "سرعت توصیه شده آزمون (Vp (km/h))", self.vp, "km/h", "تنظیمات")
+        self.add(sec, "vp", "سرعت توصیه شده آزمون (Vp (km/h))", self.vp, "km/h", self.vp_src)
         self.add(sec, "t0_temp_front", "دمای ترمز جلو (درجه سانتی‌گراد)", self.man("t0_temp_front"), "°C", "ورود دستی")
         self.add(sec, "t0_temp_rear", "دمای ترمز عقب (درجه سانتی‌گراد)", self.man("t0_temp_rear"), "°C", "ورود دستی")
         self.add(sec, "min_front", "حداقل شتاب منفی توسعه یافته چرخ جلو (متر بر مجذور ثانیه)", a_f, "m/s²", src)
@@ -214,11 +230,14 @@ class Builder:
                                   ("wet_l_f", "front", True), ("wet_l_r", "rear", True)):
             sec = GROUPS[grp]
             fa = f"ترمز {SIDE_FA[side]}" + (" (تحت بار)" if loaded else "")
+            if self.drum(side):
+                self.add(sec, f"{grp}_na", fa, "کاربرد ندارد", source="ترمز کاسه‌ای — آزمون خیس ندارد", kind="text")
+                continue
             if self.na("wet") or self.na(grp):
                 self.add(sec, f"{grp}_na", fa, "کاربرد ندارد", source="تصمیم کارشناس", kind="text")
                 continue
-            self.add(sec, f"{grp}_km", f"کیلومتر شمار {fa}", self.man(f"{grp}_km"), "km", "ورود دستی", required=False)
-            self.add(sec, f"{grp}_vp", f"سرعت آزمون توصیه شده {fa} (Vp km/h)", self.vp, "km/h", "تنظیمات")
+            self.add(sec, f"{grp}_km", f"کیلومتر شمار {fa}", self.man(f"{grp}_km"), "km", "ورود دستی")
+            self.add(sec, f"{grp}_vp", f"سرعت آزمون توصیه شده {fa} (Vp km/h)", self.vp, "km/h", self.vp_src)
             self.add(sec, f"{grp}_gear", f"دنده انتخاب شده {fa}", self.man(f"{grp}_gear"), "", "ورود دستی", kind="text")
             res = {}
             for cond, cfa in (("dry", "خشک"), ("wet", "خیس")):
@@ -294,7 +313,7 @@ class Builder:
                 self.check_stop(slot, s, fn)
             Lci = S.corrected_distance(si["L"], si["V"], self.vp) if si else None
             smax = S.fade_max_distance(Lci, si["V"] if si else None)
-            self.add(sec, f"{grp}_km", f"کیلومتر شمار {fa}", self.man(f"{grp}_km"), "km", "ورود دستی", required=False)
+            self.add(sec, f"{grp}_km", f"کیلومتر شمار {fa}", self.man(f"{grp}_km"), "km", "ورود دستی")
             self.add(sec, f"{grp}_smax", f"حداکثر مسافت توصیه شده {fa} (متر)", _fmt(smax), "m",
                      "= 1.67 × Lc اولیه − 0.67 × 0.1 × V اولیه")
             forces = {}
