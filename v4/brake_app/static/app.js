@@ -78,10 +78,12 @@ function chrome() {
   $("#back").innerHTML = ICON.back; $("#back").onclick = () => go(null);
   $("#back").style.visibility = inCase ? "visible" : "hidden";
   $("#tools").innerHTML = inCase
-    ? `<button class="btn hide-m" onclick="exp('html')">${ICON.print}نسخه چاپی</button>
+    ? `<button class="btn hide-m" onclick="sheet(S.bike)">${ICON.clip}برگه کنار پیست</button>
+       <button class="btn hide-m" onclick="exp('html')">${ICON.print}نسخه چاپی</button>
        <button class="btn hide-m" onclick="exp('xlsx')">${ICON.sheet}اکسل</button>
        <button class="btn iconbtn" title="بروزرسانی" onclick="reload()">${ICON.refresh}</button>${userBtnM()}`
-    : `<button class="btn hide-m" onclick="uploadPanel()">${ICON.upload}افزودن فایل</button>
+    : `<button class="btn hide-m" onclick="sheet('')">${ICON.clip}برگه خالی کنار پیست</button>
+       <button class="btn hide-m" onclick="uploadPanel()">${ICON.upload}افزودن فایل</button>
        <button class="btn iconbtn" title="بروزرسانی" onclick="reload()">${ICON.refresh}</button>${userBtnM()}`;
   $("#bottomnav").innerHTML = inCase
     ? `<button onclick="go(null)">${ICON.list}پرونده‌ها</button>` +
@@ -91,6 +93,7 @@ function chrome() {
   $("#userbox").innerHTML = `<span class="ub-ic">${ICON.user}</span><span class="ub-t"><small>کارشناس</small><b>${esc(who() || "نام خود را وارد کنید")}</b></span><span class="ub-e">${ICON.edit}</span>`;
   $("#userbox").onclick = askName;
 }
+window.sheet = bike => window.open("/sheet" + (bike ? "?bike=" + encodeURIComponent(bike) : ""), "_blank");
 window.reload = async () => { if (S.bike) S.data = null; await route(); toast("بروزرسانی شد"); };
 window.exp = f => {
   if (f === "html") window.open(`/api/export?fmt=html&bike=${encodeURIComponent(S.bike)}`, "_blank");
@@ -318,7 +321,8 @@ function tabInfo() {
         <div class="entry-b">${list.filter(f => !fieldMeta(f.key).opt).map(f => fieldHtml(f, locked)).join("")}</div>
         ${list.some(f => fieldMeta(f.key).opt) ? `<div class="entry-b opt-row">${list.filter(f => fieldMeta(f.key).opt).map(f => fieldHtml(f, locked)).join("")}</div>` : ""}</div>`;
     }).join("")}
-    ${!locked && !miss ? `<div style="text-align:center;margin:18px 0"><button class="btn primary big" data-tab="lock">ادامه: ثبت نهایی</button></div>` : ""}`;
+    ${!locked && !miss ? `<div style="text-align:center;margin:18px 0"><button class="btn primary big" data-tab="lock">ادامه: ثبت نهایی</button></div>` : ""}
+    <div style="text-align:center;margin:6px 0 18px"><button class="btn" onclick="sheet(S.bike)">${ICON.clip}برگه چاپی کنار پیست</button></div>`;
 }
 const STRUCT_KEYS = ["vmax", "category", "brake_front_type", "brake_rear_type"];
 async function saveManual(key, value, el) {
@@ -457,12 +461,14 @@ async function portalHelp() {
 }
 async function phonePanel() {
   let j; try { j = await api("/api/lan_info"); } catch (e) { return toast(e.message, true); }
-  const url = (j.urls || [])[0];
+  const url = j.public || (j.urls || [])[0];
   let qr = "";
   if (url && window.qrcode) { const q = qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({cellSize: 5, margin: 2}); }
   modal(`<h3>ورود اطلاعات با گوشی کنار پیست</h3>
     ${!j.enabled || !j.has_code ? `<div class="alert warn">دسترسی گوشی هنوز روشن نیست. مدیر باید در «صفحه مدیر ← دسترسی گوشی» آن را روشن کند و یک کد ورود بگذارد.</div>` : ""}
-    ${url ? `<div class="qr"><div class="code">${qr}</div><div><p style="margin:0 0 6px">گوشی را به <b>همان وای‌فای</b> این رایانه وصل کنید و این کد را با دوربین گوشی بخوانید، یا آدرس را باز کنید:</p>
+    ${url ? `<div class="qr"><div class="code">${qr}</div><div><p style="margin:0 0 6px">${j.public
+        ? "با <b>اینترنت گوشی</b> (هر جا، حتی کنار پیست) این کد را با دوربین گوشی بخوانید، یا آدرس را باز کنید:"
+        : "گوشی را به <b>همان وای‌فای</b> این رایانه وصل کنید و این کد را با دوربین گوشی بخوانید، یا آدرس را باز کنید:"}</p>
       <p class="num" style="font-size:18px;font-weight:800;margin:4px 0">${esc(url)}</p>
       <p class="hint">بار اول کد ورود گوشی را می‌پرسد (از مدیر بگیرید). بعد صفحه را به صفحه اصلی گوشی اضافه کنید تا مثل یک برنامه باز شود.</p></div></div>`
       : `<div class="alert err">این رایانه به شبکه‌ای وصل نیست.</div>`}

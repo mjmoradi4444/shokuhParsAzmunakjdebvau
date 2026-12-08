@@ -10,6 +10,7 @@ import secrets
 import socket
 import sys
 import threading
+import time
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -91,6 +92,8 @@ def manager_case_summary(bike):
 
 
 _tokens = set()
+_fails = {}                      # ip → زمان تلاش‌های ناموفق کد ورود (جلوگیری از حدس‌زدن کد از اینترنت)
+FAIL_MAX, FAIL_WINDOW = 8, 15 * 60
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -141,14 +144,41 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
 
     # ------------------------------------------------------------ دسترسی
+    def proxied(self):
+        """درخواست از راه تونل اینترنتی (ngrok و مانند آن) آمده است؟ تونل روی همین رایانه اجرا می‌شود،
+        پس آدرسش 127.0.0.1 است؛ ولی همیشه X-Forwarded-For می‌فرستد."""
+        h = self.headers
+        return bool(h.get("X-Forwarded-For") or h.get("Forwarded") or h.get("X-Forwarded-Host")
+                    or h.get("Ngrok-Trace-Id") or "ngrok" in (h.get("Host") or "").lower())
+
     def is_local(self):
-        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1") and not self.proxied()
+
+    def client_ip(self):
+        if self.proxied():
+            return (self.headers.get("X-Forwarded-For") or "?").split(",")[-1].strip()   # آخرین = افزوده تونل (جعل‌ناپذیر)
+        return self.client_address[0]
+
+    def too_many_fails(self):
+        now = time.time()
+        lst = [t for t in _fails.get(self.client_ip(), []) if now - t < FAIL_WINDOW]
+        _fails[self.client_ip()] = lst
+        return len(lst) >= FAIL_MAX
+
+    def add_fail(self):
+        _fails.setdefault(self.client_ip(), []).append(time.time())
 
     def gate(self, path):
         """True اگر درخواست مجاز است؛ وگرنه پاسخ خطا را خودش می‌فرستد."""
         if self.is_local():
             return True
-        if path in ("/", "/index.html", "/m", "/manager", "/manager.html") or path.startswith("/static/") \
+        if self.proxied() and (path in ("/manager", "/manager.html") or path.startswith("/api/manager/")):
+            self.send_json({"error": "صفحه مدیر از راه اینترنت باز نمی‌شود؛ فقط روی رایانه سامانه یا وای‌فای دفتر"}, 403)
+            return False
+        if self.too_many_fails():
+            self.send_json({"error": "کد ورود چند بار اشتباه وارد شد؛ ۱۵ دقیقه دیگر دوباره امتحان کنید"}, 429)
+            return False
+        if path in ("/", "/index.html", "/m", "/sheet", "/manager", "/manager.html") or path.startswith("/static/") \
                 or path in ("/api/access", "/api/hello"):
             if store.load_settings().get("lan_access"):
                 return True
@@ -160,8 +190,11 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if path.startswith("/api/manager/") and path != "/api/manager/status":
             return True            # توکن مدیر جداگانه بررسی می‌شود
-        if store.check_lan_code(self.headers.get("X-Access-Code") or ""):
+        code = self.headers.get("X-Access-Code") or ""
+        if store.check_lan_code(code):
             return True
+        if code:
+            self.add_fail()
         self.send_json({"error": "کد ورود گوشی لازم است", "access": True}, 401)
         return False
 
@@ -181,11 +214,21 @@ class Handler(BaseHTTPRequestHandler):
                                        "lan_access": bool(store.load_settings().get("lan_access")),
                                        "has_code": bool(store.load_settings().get("lan_code_hash"))})
             if u.path == "/api/lan_info":
+                pub = (store.load_settings().get("public_url") or "").rstrip("/")
                 return self.send_json({"enabled": bool(store.load_settings().get("lan_access")),
                                        "has_code": bool(store.load_settings().get("lan_code_hash")),
+                                       "public": pub + "/m" if pub else "", "via_internet": self.proxied(),
                                        "urls": [f"http://{ip}:{self.server.server_address[1]}/m" for ip in lan_ips()]})
             if u.path == "/api/today_weather":
                 return self.send_json({"today": store.get_today_weather()})
+            if u.path == "/sheet":
+                from .sheet import sheet_html
+                bike = q.get("bike") or ""
+                man = {}
+                if bike and self.is_local():          # فقط روی رایانه سامانه، مقادیر ثبت‌شده هم چاپ می‌شود
+                    c = store.load_case(bike, create=False)
+                    man = (c or {}).get("manual") or {}
+                return self.send_bytes(sheet_html(bike, man).encode("utf-8"), "text/html; charset=utf-8")
             if u.path in ("/", "/index.html", "/m"):
                 return self.send_bytes((STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
             if u.path.startswith("/static/"):
@@ -366,6 +409,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/access":
                 code = (self.body_json().get("code") or "")
                 if not store.check_lan_code(code):
+                    self.add_fail()
                     return self.send_json({"error": "کد ورود درست نیست"}, 403)
                 return self.send_json({"ok": True})
             if u.path == "/api/upload":

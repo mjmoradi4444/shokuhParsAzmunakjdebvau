@@ -5,6 +5,7 @@
 import datetime as _dt
 import hashlib
 import json
+import re
 import os
 import threading
 from pathlib import Path
@@ -52,6 +53,7 @@ DEFAULT_SETTINGS = {
     # دسترسی گوشی کارشناسان از شبکه محلی (وای‌فای آزمایشگاه)
     "lan_access": False,
     "lan_code_hash": "",        # کد ورود گوشی‌ها (فقط هش)
+    "public_url": "",           # آدرس ثابت اینترنتی (ngrok) برای گوشی کنار پیست، مثل https://xxx.ngrok-free.app
 }
 PRIVATE_SETTINGS = ("manager_pin_hash", "lan_code_hash")
 
@@ -111,6 +113,10 @@ def save_settings(new, allow_private=False):
     if not 100 <= s["track_radius_m"] <= 50000:
         raise ValueError("شعاع پیست باید بین ۱۰۰ و ۵۰۰۰۰ متر باشد")
     s["lan_access"] = s.get("lan_access") in (True, "true", "1", 1, "on")
+    pu = str(s.get("public_url") or "").strip().rstrip("/")
+    if pu and not re.match(r"^https://[a-z0-9.-]+(:\d+)?$", pu, re.I):
+        raise ValueError("آدرس اینترنتی باید به شکل https://نام.ngrok-free.app باشد")
+    s["public_url"] = pu
     if not 30 <= float(s.get("vp") or 0) <= 130:
         raise ValueError("سرعت توصیه‌شده آزمون Vp باید بین ۳۰ و ۱۳۰ km/h باشد")
     _write_atomic(SETTINGS_FILE, json.dumps(s, ensure_ascii=False, indent=2))

@@ -16,3 +16,6 @@ __pycache__/
 *.pyc
 *.tmp
 TESTs
+
+ngrok_address.cfg
+ngrok.exe

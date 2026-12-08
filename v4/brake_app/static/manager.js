@@ -102,7 +102,7 @@ $("#navSettings").onclick = $("#bnSet").onclick = () => openSettings().catch(e =
 $("#navPhone").onclick = $("#bnPhone").onclick = () => phoneAccess().catch(e => toast(e.message, true));
 async function phoneAccess() {
   const [s, info] = await Promise.all([api("/api/manager/settings"), api("/api/lan_info")]);
-  const on = !!s.settings.lan_access, url = (info.urls || [])[0];
+  const on = !!s.settings.lan_access, pub = s.settings.public_url || "", url = pub ? pub + "/m" : (info.urls || [])[0];
   let qr = ""; if (url && window.qrcode) { const q = qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({cellSize: 5, margin: 2}); }
   $("#phoneBox").innerHTML = `<h3>دسترسی گوشی کارشناسان</h3>
     <p class="hint">با روشن‌کردن، کارشناس‌ها می‌توانند با گوشی (روی همان وای‌فای این رایانه) کنار پیست اطلاعات روز آزمون را وارد کنند.
@@ -111,10 +111,13 @@ async function phoneAccess() {
       <button class="btn small ${on ? "danger" : "primary"}" id="lanToggle">${on ? "خاموش کن" : "روشن کن"}</button></div>
     <label class="hint">کد ورود گوشی‌ها ${info.has_code ? '<span class="chip ok">تعیین شده</span>' : '<span class="chip err">تعیین نشده</span>'}</label>
     <div style="display:flex;gap:8px;margin:6px 0 14px"><input class="f num" id="lanCode" inputmode="numeric" placeholder="کد جدید (حداقل ۴ رقم)"><button class="btn" id="lanCodeSave">ذخیره کد</button></div>
+    <label class="hint">آدرس اینترنتی ثابت (ngrok) — برای گوشی کنار پیست که وای‌فای ندارد ${pub ? '<span class="chip ok">ثبت شده</span>' : ""}</label>
+    <div style="display:flex;gap:8px;margin:6px 0 14px"><input class="f num" id="pubUrl" dir="ltr" placeholder="https://xxxx.ngrok-free.app" value="${esc(pub)}"><button class="btn" id="pubSave">ذخیره</button></div>
     ${on && url ? `<div class="qr"><div class="code">${qr}</div><div><b>آدرس گوشی</b><p class="num" style="font-size:17px;font-weight:800;margin:4px 0">${esc(url)}</p>
       <p class="hint">اگر ویندوز درباره دسترسی پایتون به شبکه پرسید، «Allow» را بزنید (فقط شبکه خصوصی).</p></div></div>` : ""}
     <div style="margin-top:14px"><button class="btn" data-close>بستن</button></div>`;
   $("#lanToggle").onclick = async () => { try { await api("/api/manager/settings", {lan_access: !on}); phoneAccess(); } catch (e) { toast(e.message, true); } };
+  $("#pubSave").onclick = async () => { try { await api("/api/manager/settings", {public_url: $("#pubUrl").value.trim()}); toast("آدرس اینترنتی ذخیره شد"); phoneAccess(); } catch (e) { toast(e.message, true); } };
   $("#lanCodeSave").onclick = async () => { try { await api("/api/manager/lan_code", {code: $("#lanCode").value.trim()}); toast("کد ذخیره شد"); phoneAccess(); } catch (e) { toast(e.message, true); } };
   $("#mPhone").classList.add("on");
 }

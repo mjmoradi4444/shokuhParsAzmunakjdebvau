@@ -84,5 +84,9 @@ fk = {f["key"]: f for f in b.fields}
 check("ترمز عقب کاسه‌ای: آزمون خیس عقب «کاربرد ندارد»", fk.get("wet_u_r_na", {}).get("value") == "کاربرد ندارد"
       and "wet_u_r_dry_V" not in fk)
 check("ترمز جلو دیسکی: آزمون خیس جلو لازم است و کیلومترشمار اجباری", fk["wet_u_f_km"]["status"] == "missing")
+from brake_app.sheet import sheet_html  # noqa: E402
+h = sheet_html("BIKE", {"brake_rear_type": "کاسه‌ای", "vmax": "118"})
+check("برگه کنار پیست: ترمز عقب کاسه‌ای ← بدون بخش خیس عقب، حداکثر سرعت چاپ می‌شود",
+      h.count("کاسه‌ای است — آزمون خیس ندارد") == 2 and ">118<" in h)
 print(f"\n{sum(RES)} از {len(RES)} مورد درست")
 sys.exit(0 if all(RES) else 1)
