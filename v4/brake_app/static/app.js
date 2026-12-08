@@ -235,7 +235,7 @@ function tabResults() {
       <button class="btn small" data-tab="lock">دیدن موارد</button></div>` : ""}
     <div class="checks">${r.integrity.map(c => `<div class="check ${c.ok ? "ok" : "no"}"><b>${c.ok ? "✓" : "✕"} ${esc(c.name)}</b>${esc(c.text)}</div>`).join("")}</div>
     <div class="card">
-      <div class="card-h"><h3>نتایج محاسبه‌شده از فایل‌های دستگاه</h3></div>
+      <div class="card-h"><h3>نتایج محاسبه‌شده از فایل‌های دستگاه</h3><div class="sp"></div><span class="chip ${(S.data.settings || {}).standard_profile === "inso1403" ? "info" : "mute"}" title="روش محاسبه — در تنظیمات مدیر">${(S.data.settings || {}).standard_profile === "inso1403" ? "استاندارد ۱۳۲۶۳:۱۴۰۳" : "روش فعلی آزمایشگاه"}</span></div>
       <p class="hint" style="margin-top:-8px">همه عددها مستقیم از فایل‌های RUN حساب شده‌اند و قابل تایپ نیستند. توقف هر آزمون با قاعده ثابت انتخاب می‌شود:
         معتبر و نزدیک‌ترین سرعت به Vp؛ برای آزمون داغ اتلاف حرارت، آخرین توقف چرخه گرم‌کردن.</p>
       ${rows}
@@ -253,9 +253,9 @@ function fieldMeta(k) {
   const M = {ambient_temp: ["دمای محیط", "°C"], humidity: ["رطوبت", "%"], pressure_kpa: ["فشار محیط", "Pa"], wind: ["سرعت باد", "m/s"],
              t0_temp_front: ["دمای ترمز جلو", "°C"], t0_temp_rear: ["دمای ترمز عقب", "°C"],
              water_front: ["آب در کاسه ترمز جلو؟", ""], water_rear: ["آب در کاسه ترمز عقب؟", ""],
-             vmax: ["حداکثر سرعت موتور", "km/h"], category: ["دسته موتور", ""], brake_front_type: ["نوع ترمز جلو", ""], brake_rear_type: ["نوع ترمز عقب", ""]};
+             vmax: ["حداکثر سرعت موتور", "km/h"], category: ["دسته موتور", ""], brake_front_type: ["نوع ترمز جلو", ""], brake_rear_type: ["نوع ترمز عقب", ""], brake_cbs: ["ترمز ترکیبی (CBS) دارد؟", ""]};
   if (k === "remote_site") return {label: "محل آزمون (فقط اگر غیر از پیست شکوهیه)", unit: "", order: 9, opt: true};
-  if (M[k]) return {label: M[k][0], unit: M[k][1], order: {brake_front_type: 1, brake_rear_type: 2, category: 3}[k] || 0, opt: false};
+  if (M[k]) return {label: M[k][0], unit: M[k][1], order: {brake_front_type: 1, brake_rear_type: 2, brake_cbs: 2.5, category: 3}[k] || 0, opt: false};
   if (/_dry_temp$/.test(k)) return {label: "دمای ترمز پیش از آزمون خشک", unit: "°C", order: 1, opt: false};
   if (/_wet_temp$/.test(k)) return {label: "دمای ترمز پیش از آزمون خیس", unit: "°C", order: 2, opt: false};
   if (/_init_temp$/.test(k)) return {label: "دمای ترمز — آزمون پایه اولیه", unit: "°C", order: 1, opt: false};
@@ -274,6 +274,7 @@ function fieldHtml(f, locked) {
   let inp;
   if (locked) inp = `<div class="val num">${esc(cur || "—")}${cur && m.unit ? ` <small>${esc(m.unit)}</small>` : ""}</div>`;
   else if (f.key === "category") inp = `<div class="opts cat">${CAT_OPTS.map(([o, t]) => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  else if (f.key === "brake_cbs") inp = `<div class="opts">${["بله", "خیر"].map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${o}</button>`).join("")}</div>`;
   else if (/^brake_(front|rear)_type$/.test(f.key)) inp = `<div class="opts">${BRAKE_OPTS.map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${o}</button>`).join("")}</div>`;
   else if (f.key === "remote_site") inp = `<input class="f" data-man="${f.key}" value="${esc(cur)}" placeholder="مثلاً: پیست شهرستان … — خالی یعنی پیست شکوهیه">`;
   else if (/^water_/.test(f.key)) inp = `<div class="opts">${WATER_OPTS.map(o => `<button data-opt="${f.key}" data-v="${o}" class="${o === cur ? "on" : ""}">${o}</button>`).join("")}</div>`;
@@ -286,7 +287,7 @@ function fieldHtml(f, locked) {
 }
 function secTitle(f) {
   const k = f.key;
-  if (/^(vmax|category|brake_front_type|brake_rear_type)$/.test(k)) return "مشخصات موتورسیکلت — یک‌بار برای هر موتور";
+  if (/^(vmax|category|brake_front_type|brake_rear_type|brake_cbs)$/.test(k)) return "مشخصات موتورسیکلت — یک‌بار برای هر موتور";
   if (/^(ambient_temp|humidity|pressure_kpa|wind|remote_site)$/.test(k)) return "شرایط محیطی امروز";
   if (/^t0_temp_/.test(k)) return "آزمون نوع صفر (ترمز سرد) — دمای ترمزها";
   if (/^water_/.test(k)) return "ترمز خیس — آب در کاسه ترمز";
@@ -324,7 +325,7 @@ function tabInfo() {
     ${!locked && !miss ? `<div style="text-align:center;margin:18px 0"><button class="btn primary big" data-tab="lock">ادامه: ثبت نهایی</button></div>` : ""}
     <div style="text-align:center;margin:6px 0 18px"><button class="btn" onclick="sheet(S.bike)">${ICON.clip}برگه چاپی کنار پیست</button></div>`;
 }
-const STRUCT_KEYS = ["vmax", "category", "brake_front_type", "brake_rear_type"];
+const STRUCT_KEYS = ["vmax", "category", "brake_front_type", "brake_rear_type", "brake_cbs"];
 async function saveManual(key, value, el) {
   if (needWho()) return false;
   try {
@@ -477,26 +478,42 @@ async function phonePanel() {
 }
 function uploadPanel() {
   modal(`<h3>افزودن فایل‌های آزمون</h3>
-    <label class="hint">پوشه موتورسیکلت</label>
+    <p class="hint" style="margin-top:0">دو راه دارد، هر کدام راحت‌تر است:<br>
+      <b>۱.</b> پوشه موتور را (مثلاً «002210 honda 150» با فایل‌های RUN داخلش) همین‌جا بکشید و رها کنید — نام پوشه همان نام پرونده می‌شود.<br>
+      <b>۲.</b> نام موتور را بنویسید (یا از فهرست انتخاب کنید) و فقط فایل‌های RUN را رها کنید.<br>
+      راه سوم بدون این صفحه: فایل‌ها را در ویندوز داخل پوشه <b>TESTs</b> و زیرپوشه همان موتور کپی کنید؛ سامانه خودش می‌خواند.</p>
+    <label class="hint">نام پوشه موتورسیکلت (برای راه ۲)</label>
     <input class="f" id="upBike" list="bikeNames" placeholder="مثلاً: 002210 honda 150" value="${esc(S.bike || "")}">
     <datalist id="bikeNames">${S.bikes.map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
-    <p class="hint">فایل‌های <b>.RUN</b> دیتالاگر را بکشید و رها کنید. نام فایل نوع آزمون را مشخص می‌کند
-      (khoshk / khis ، babar / bibar ، glo / aghab ، tarkibi ، paye ، etlaf). فایلی که قبلاً برای موتورسیکلت دیگری ثبت شده پذیرفته نمی‌شود.</p>
-    <div class="drop" id="drop">فایل‌ها را اینجا رها کنید یا <button class="btn small" id="pick">انتخاب فایل</button>
+    <div class="drop" id="drop" style="margin-top:10px">پوشه یا فایل‌ها را اینجا رها کنید یا <button class="btn small" id="pick">انتخاب فایل</button>
       <input type="file" id="fileInput" multiple accept=".RUN,.run" hidden></div>
+    <p class="hint">نام هر فایل نوع آزمون را مشخص می‌کند (khoshk / khis ، babar / bibar ، glo / aghab ، tarkibi ، paye ، etlaf).
+      فایلی که قبلاً برای موتورسیکلت دیگری ثبت شده پذیرفته نمی‌شود.</p>
     <div id="upLog" class="hint"></div>
     <button class="btn" data-close>بستن</button>`);
   $("#pick").onclick = () => $("#fileInput").click();
-  $("#fileInput").onchange = e => uploadFiles(e.target.files);
+  $("#fileInput").onchange = e => uploadFiles([...e.target.files]);
   const drop = $("#drop");
   drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
   drop.ondragleave = () => drop.classList.remove("on");
-  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("on"); uploadFiles(e.dataTransfer.files); };
+  drop.ondrop = async e => {
+    e.preventDefault(); drop.classList.remove("on");
+    const items = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    const dirs = items.filter(x => x.isDirectory);
+    if (!dirs.length) return uploadFiles([...e.dataTransfer.files]);
+    for (const dir of dirs) {
+      const files = await new Promise(res => dir.createReader().readEntries(ents =>
+        Promise.all(ents.filter(x => x.isFile && /\.run$/i.test(x.name)).map(x => new Promise(r => x.file(r)))).then(res)));
+      if (!files.length) { $("#upLog").innerHTML += `<div>✕ پوشه «${esc(dir.name)}» فایل RUN ندارد</div>`; continue; }
+      await uploadFiles(files, dir.name);
+    }
+  };
 }
 window.uploadPanel = uploadPanel; window.portalHelp = portalHelp;
-async function uploadFiles(list) {
-  const bike = $("#upBike").value.trim();
-  if (!bike) return toast("اول نام پوشه موتورسیکلت را بنویسید", true);
+async function uploadFiles(list, folder) {
+  const bike = (folder || $("#upBike").value).trim();
+  if (!bike) return toast("اول نام پوشه موتورسیکلت را بنویسید، یا خود پوشه را رها کنید", true);
+  $("#upLog").innerHTML += `<div><b>${esc(bike)}</b></div>`;
   for (const f of list) {
     const r = await fetch(`/api/upload?bike=${encodeURIComponent(bike)}&name=${encodeURIComponent(f.name)}`, {method: "POST", body: f, headers: HEAD});
     const j = await r.json().catch(() => ({}));

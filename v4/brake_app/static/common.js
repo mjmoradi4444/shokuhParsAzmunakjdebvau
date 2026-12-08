@@ -79,3 +79,20 @@ function compatible(slot, tags) {
   return c.endsWith("_l") ? tags.loaded : (tags.unloaded || !tags.loaded);
 }
 
+
+// نسخه جدید نصب شده ولی سامانه هنوز با کد قدیمی کار می‌کند → پیام «سامانه را دوباره اجرا کنید»
+async function checkRestart() {
+  try {
+    const r = await fetch("/api/hello", {headers: HEAD}); const j = await r.json();
+    let b = document.getElementById("restartBar");
+    if (j.restart && j.local) {
+      if (!b) {
+        b = document.createElement("div"); b.id = "restartBar";
+        b.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:9999;background:#b45309;color:#fff;padding:10px 16px;text-align:center;font-weight:700";
+        b.textContent = "نسخه جدید سامانه نصب شده است. پنجره سیاه سامانه را ببندید و «اجرای_سامانه_آزمون_ترمز» را دوباره باز کنید، بعد این صفحه را تازه کنید.";
+        document.body.appendChild(b);
+      }
+    } else if (b) b.remove();
+  } catch (e) { /* سرور در دسترس نیست — پیام‌های دیگر صفحه کافی است */ }
+}
+checkRestart(); setInterval(checkRestart, 60000);

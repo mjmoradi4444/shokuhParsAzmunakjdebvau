@@ -127,6 +127,7 @@ $("#navPin").onclick = async () => {
 };
 
 const SET_FIELDS = [
+  ["standard_profile", "روش محاسبه (استاندارد)", "std"],
   ["tests_dir", "پوشه فایل‌های آزمون", "text"],
   ["vp", "سقف سرعت آزمون Vp (km/h) — Vp هر موتور از حداکثر سرعتش حساب می‌شود", "number"],
   ["category", "دسته وسیله نقلیه", "cat"],
@@ -156,7 +157,12 @@ async function openSettings() {
   const j = await api("/api/manager/settings"), s = j.settings;
   $("#settingsForm").innerHTML = SET_FIELDS.map(([k, lab, t]) => {
     let inp;
-    if (t === "cat") inp = `<select data-k="${k}">${Object.entries(j.categories).map(([ck, cl]) => `<option value="${ck}" ${s[k] === ck ? "selected" : ""}>${esc(cl)}</option>`).join("")}</select>`;
+    if (t === "std") inp = `<select data-k="${k}">
+      <option value="lab" ${(s[k] || "lab") === "lab" ? "selected" : ""}>روش فعلی آزمایشگاه (استاندارد ۱۳۸۹ و فرم فعلی پرتال)</option>
+      <option value="inso1403" ${s[k] === "inso1403" ? "selected" : ""}>استاندارد ملی ۱۳۲۶۳:۱۴۰۳ (UNECE R78)</option></select>
+      <div class="hint" style="grid-column:1/-1;margin:-4px 0 8px">فقط وقتی آزمایشگاه رسماً به استاندارد ۱۴۰۳ رفت عوض شود. پرونده‌های ثبت‌نهایی‌شده دست نمی‌خورند؛
+      پرونده‌های باز با روش جدید دوباره حساب می‌شوند. تفاوت‌ها در «راهنمای سامانه» آمده است.</div>`;
+    else if (t === "cat") inp = `<select data-k="${k}">${Object.entries(j.categories).map(([ck, cl]) => `<option value="${ck}" ${s[k] === ck ? "selected" : ""}>${esc(cl)}</option>`).join("")}</select>`;
     else if (t === "comb") inp = `<select data-k="${k}"><option value="loaded_alt" ${s[k] === "loaded_alt" ? "selected" : ""}>۵٫۸ m/s² و ۲۹٫۹۵ m (یادآوری ۲ — روال فعلی آزمایشگاه)</option><option value="table" ${s[k] === "table" ? "selected" : ""}>جدول الف-۳ (۵٫۱ m/s²، k=132)</option></select>`;
     else if (t === "lstart") inp = `<select data-k="${k}">
       <option value="force" ${(s[k] || "force") === "force" ? "selected" : ""}>از لحظه فعال‌شدن کنترل ترمز — طبق دستورالعمل آزمایشگاه (پیش‌فرض)</option>

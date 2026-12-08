@@ -150,7 +150,7 @@ def _name_score(slot_key, tags):
     return 1
 
 
-def auto_assign(files, vp=60.0, v_tol=8.0, v_pref=3.0):
+def auto_assign(files, vp=60.0, v_tol=8.0, v_pref=3.0, vp_by_slot=None):
     """
     نسخه ۴ — قاعده ثابت و قطعی انتخاب توقف (همیشه یک جواب، بدون سلیقه کارشناس):
       ۱. فقط توقف‌های «معتبر» با ترمز درست، از فایلی که نامش با این جایگاه می‌خواند
@@ -161,7 +161,9 @@ def auto_assign(files, vp=60.0, v_tol=8.0, v_pref=3.0):
     خروجی: {slot: {"file", "stop", "auto": True, "rule": توضیح}} ؛ جایگاه بی‌کاندید → None
     """
     out = {}
+    base_vp = vp
     for key, *_ in SLOTS:
+        vp = (vp_by_slot or {}).get(key, base_vp)
         cond = SLOT_BY_KEY[key][4]
         cands = [(fn, s) for fn, s in candidates(key, files)
                  if s["valid"] and s["brake"] != "unknown" and abs(s["V"] - vp) <= v_tol]

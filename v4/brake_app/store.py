@@ -53,7 +53,8 @@ DEFAULT_SETTINGS = {
     # دسترسی گوشی کارشناسان از شبکه محلی (وای‌فای آزمایشگاه)
     "lan_access": False,
     "lan_code_hash": "",        # کد ورود گوشی‌ها (فقط هش)
-    "public_url": "",           # آدرس ثابت اینترنتی (ngrok) برای گوشی کنار پیست، مثل https://xxx.ngrok-free.app
+    "public_url": "",
+    "standard_profile": "lab",  # روش محاسبه: lab = روش فعلی آزمایشگاه ؛ inso1403 = استاندارد ملی ۱۳۲۶۳:۱۴۰۳ (R78)           # آدرس ثابت اینترنتی (ngrok) برای گوشی کنار پیست، مثل https://xxx.ngrok-free.app
 }
 PRIVATE_SETTINGS = ("manager_pin_hash", "lan_code_hash")
 
@@ -117,6 +118,9 @@ def save_settings(new, allow_private=False):
     if pu and not re.match(r"^https://[a-z0-9.-]+(:\d+)?$", pu, re.I):
         raise ValueError("آدرس اینترنتی باید به شکل https://نام.ngrok-free.app باشد")
     s["public_url"] = pu
+    from .standard import PROFILES
+    if s.get("standard_profile") not in PROFILES:
+        raise ValueError("روش محاسبه نامعتبر است")
     if not 30 <= float(s.get("vp") or 0) <= 130:
         raise ValueError("سرعت توصیه‌شده آزمون Vp باید بین ۳۰ و ۱۳۰ km/h باشد")
     _write_atomic(SETTINGS_FILE, json.dumps(s, ensure_ascii=False, indent=2))
@@ -418,6 +422,12 @@ def settings_for(case, s=None):
     s = dict(s or load_settings())
     s["vp_default"] = s["vp"]
     s["vp"] = case_vp(case, s)
+    from .standard import profile, combined_test_speed
+    try:
+        vmax = float(((case or {}).get("manual") or {}).get("vmax"))
+    except (TypeError, ValueError):
+        vmax = None
+    s["vp_comb"] = combined_test_speed(vmax) if (profile(s)["combined"] == "r78" and vmax) else s["vp"]
     return s
 
 
@@ -431,7 +441,11 @@ def open_case(bike, user=""):
     fresh = not _case_path(bike).exists()
     if case.get("locked"):
         return case, files, s
-    sugg = auto_assign(files, float(s["vp"]), float(s.get("v_block", 8)), float(s.get("v_warn", 3)))
+    from .standard import profile
+    prof = profile(s)
+    v_tol = prof["v_block"] if s.get("standard_profile") == "inso1403" else float(s.get("v_block", 8))
+    sugg = auto_assign(files, float(s["vp"]), v_tol, float(s.get("v_warn", 3)),
+                       {"t0_comb": float(s.get("vp_comb") or s["vp"])})
     changed = False
     for slot, pick in sugg.items():
         cur = case["assign"].get(slot)
@@ -571,6 +585,10 @@ def normalize_manual(key, value):
         v = v.replace("ي", "ی").replace("ك", "ک").replace("کاسه ای", "کاسه‌ای")
         if v not in BRAKE_TYPES:
             raise ValueError("نوع ترمز: «دیسکی» یا «کاسه‌ای»")
+        return v
+    if key == "brake_cbs":
+        if v not in ("بله", "خیر"):
+            raise ValueError("ترمز ترکیبی: «بله» یا «خیر»")
         return v
     if key == "category":
         if v not in CATEGORY_KEYS:

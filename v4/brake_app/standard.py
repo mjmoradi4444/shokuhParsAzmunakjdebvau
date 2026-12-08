@@ -67,11 +67,55 @@ def r2(x):
     return None if x is None else round(x + 0.0, 2)
 
 
-def corrected_distance(L, V, Vp):
-    """Lc = L × (Vp / V)²"""
+def corrected_distance(L, V, Vp, method="ratio"):
+    """ratio (روش فعلی آزمایشگاه): Lc = L × (Vp / V)²
+    r78  (استاندارد ۱۳۲۶۳:۱۴۰۳ بند ۶-۳-۲ فرمول ۳): Ss = 0.1·Vs + (Sa − 0.1·Va) · Vs² / Va²"""
     if L is None or not V:
         return None
+    if method == "r78":
+        return 0.1 * Vp + (L - 0.1 * V) * Vp * Vp / (V * V)
     return L * (Vp / V) ** 2
+
+
+# ---------------------------------------------------------------- روش‌های محاسبه (قابل انتخاب در تنظیمات مدیر)
+# «lab»       = روش فعلی آزمایشگاه و فرم فعلی پرتال (بر پایه استاندارد ۱۳۲۶۳:۱۳۸۹)
+# «inso1403»  = استاندارد ملی ۱۳۲۶۳:۱۴۰۳ (= UNECE R78) — هر وقت آزمایشگاه به استاندارد جدید رفت، مدیر همین را انتخاب کند
+PROFILES = {
+    "lab": {
+        "label": "روش فعلی آزمایشگاه (استاندارد ۱۳۲۶۳:۱۳۸۹ و فرم فعلی پرتال)",
+        "pass_rule": "and",          # قبولی آزمون نوع 0: هم شتاب و هم مسافت
+        "correction": "ratio",       # Lc = L × (Vp/V)²
+        "v_block": 8.0,              # اختلاف سرعت بیش از این با Vp → خطا
+        "combined": "lab",           # همزمان: در Vp ، حد 5.8 m/s² و 0.1V + V²/150.3
+        "wet": "mfdd",               # خیس: αmfdd خیس ≥ 0.6 × αmfdd خشک
+        "wet_unladen": "always",     # آزمون خیس بدون بار همیشه
+        "fade": "distance",          # اتلاف: فقط شرط مسافت
+        "fade_mopeds": True,         # اتلاف برای موتور گازی هم
+    },
+    "inso1403": {
+        "label": "استاندارد ملی ۱۳۲۶۳:۱۴۰۳ (UNECE R78)",
+        "pass_rule": "or",           # پ-۳-۳: مسافت (ستون ۲) «یا» MFDD (ستون ۳)
+        "correction": "r78",         # ۶-۳-۲ فرمول ۳
+        "v_block": 5.0,              # پ-۱-۴: رواداری سرعت آزمون ±۵ km/h
+        "combined": "r78",           # پ-۴: ۱۰۰ km/h یا 0.9Vmax ، بارگیری کم ، S ≤ 0.0060 V²
+        "wet": "r78",                # پ-۶-۵: شتاب ۰٫۵–۱ ثانیه ≥ ۶۰٪ پایه و حداکثر شتاب ≤ ۱۲۰٪ پایه
+        "wet_unladen": "cbs_only",   # پ-۶-۲-۲: بارگیری کم فقط برای ترمز ترکیبی/انشعابی
+        "fade": "distance_or_mfdd",  # پ-۷-۵: S2 ≤ 1.67 S1 − 0.67×0.1V «یا» MFDD داغ ≥ ۶۰٪ پایه
+        "fade_mopeds": False,        # پ-۷-۱ (ب): فقط L3 ، L4 ، L5 ، L7
+    },
+}
+
+
+def profile(settings):
+    return PROFILES.get((settings or {}).get("standard_profile") or "lab", PROFILES["lab"])
+
+
+def combined_test_speed(vmax):
+    """پ-۴-۲ (ب): ۱۰۰ km/h یا 0.9 Vmax ، هر کدام کمتر"""
+    if vmax is None:
+        return None
+    vp = round(min(0.9 * float(vmax), 100.0), 1)
+    return int(vp) if float(vp).is_integer() else vp
 
 
 def max_stop_distance(Vp, k):

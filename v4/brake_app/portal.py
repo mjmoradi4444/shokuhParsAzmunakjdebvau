@@ -33,6 +33,13 @@ class Builder:
         self.vp_src = (f"از حداکثر سرعت {self.m.get('vmax')} km/h" if self.m.get("vmax") not in (None, "")
                        else "تنظیمات (حداکثر سرعت ثبت نشده)")
         self.u = {k: float(settings.get(f"u_{k}") or S.UNCERTAINTY[k]) for k in S.UNCERTAINTY}
+        # روش محاسبه: روش فعلی آزمایشگاه یا استاندارد ۱۳۲۶۳:۱۴۰۳ (تنظیمات مدیر)
+        self.prof = S.profile(settings)
+        self.r78 = self.prof is S.PROFILES["inso1403"]
+        vmax = self.m.get("vmax")
+        self.vp_comb = (S.combined_test_speed(float(vmax)) if (self.prof["combined"] == "r78" and vmax not in (None, ""))
+                        else self.vp)
+        self.moped = self.cat in S.MOPED_CATEGORIES
 
     # ---------------------------------------------------------------- کمکی‌ها
     def add(self, section, key, label, value, unit="", source="", required=True, kind="num", note=""):
@@ -44,6 +51,13 @@ class Builder:
 
     def issue(self, level, where, text):
         self.issues.append({"level": level, "where": where, "text": text})
+
+    def lc(self, L, V, slot=None):
+        vp = self.vp_comb if slot == "t0_comb" else self.vp
+        return S.corrected_distance(L, V, vp, self.prof["correction"])
+
+    def slot_vp(self, slot):
+        return self.vp_comb if slot == "t0_comb" else self.vp
 
     def drum(self, side):
         return self.man(f"brake_{side}_type") == "کاسه‌ای"
@@ -89,9 +103,11 @@ class Builder:
             # شمردن V و L از لحظه رسیدن به Vp روال عادی آزمایشگاه است — فقط «اطلاع»، نه هشدار
             lvl = "info" if "طبق روال آزمایشگاه" in t else "warning"
             self.issue(lvl, where, f"{fname} #{s['id']}: {t}")
-        dv = abs(s["V"] - self.vp)
-        if dv > float(self.st.get("v_block", 8)):
-            self.issue("error", where, f"سرعت آزمون {s['V']} km/h با Vp={self.vp:g} فاصله زیادی دارد")
+        vp = self.slot_vp(slot)
+        dv = abs(s["V"] - vp)
+        vblock = self.prof["v_block"] if self.r78 else float(self.st.get("v_block", 8))
+        if dv > vblock:
+            self.issue("error", where, f"سرعت آزمون {s['V']} km/h با Vp={vp:g} فاصله زیادی دارد (حد ±{vblock:g} km/h)")
         elif dv > float(self.st.get("v_warn", 3)):
             self.issue("warning", where, f"سرعت آزمون {s['V']} km/h بیش از {self.st.get('v_warn', 3)} km/h با Vp فاصله دارد")
         want = SLOT_BY_KEY[slot][3]
@@ -123,6 +139,8 @@ class Builder:
         self.add(vsec, "category", "دسته موتور (طبق استاندارد)", self.man("category"), source="ورود دستی", kind="text")
         self.add(vsec, "brake_front_type", "نوع ترمز جلو", self.man("brake_front_type"), source="ورود دستی", kind="text")
         self.add(vsec, "brake_rear_type", "نوع ترمز عقب", self.man("brake_rear_type"), source="ورود دستی", kind="text")
+        if self.r78:
+            self.add(vsec, "brake_cbs", "ترمز ترکیبی (CBS) دارد؟", self.man("brake_cbs"), source="ورود دستی", kind="text")
         sec = "اطلاعات کلی و مشخصات (یک‌بار برای هر پرونده)"
         for key, label, req in GENERAL_FIELDS:
             self.add(sec, key, label, self.man(key), source="ورود دستی", required=req, kind="text")
@@ -136,6 +154,9 @@ class Builder:
         a_f, s_f = S.limits(self.cat, "front", self.vp)
         a_r, s_r = S.limits(self.cat, "rear", self.vp)
         a_c, s_c = S.limits(self.cat, "combined", self.vp, self.st.get("combined_mode", "loaded_alt"))
+        if self.prof["combined"] == "r78":
+            # پ-۴-۳: فقط شرط مسافت S ≤ 0.0060 V² در سرعت ۱۰۰ km/h یا 0.9Vmax
+            a_c, s_c = None, 0.0060 * self.vp_comb ** 2
         self.lim = {"front": (a_f, s_f), "rear": (a_r, s_r), "combined": (a_c, s_c)}
         src = f"ISIRI 13263 — {S.CATEGORIES[self.cat]['label']}"
         self.add(sec, "vp", "سرعت توصیه شده آزمون (Vp (km/h))", self.vp, "km/h", self.vp_src)
@@ -144,10 +165,13 @@ class Builder:
         self.add(sec, "min_front", "حداقل شتاب منفی توسعه یافته چرخ جلو (متر بر مجذور ثانیه)", a_f, "m/s²", src)
         self.add(sec, "min_rear", "حداقل شتاب منفی توسعه یافته چرخ عقب (متر بر مجذور ثانیه)", a_r, "m/s²", src)
         self.add(sec, "min_comb", "حداقل شتاب منفی توسعه یافته همزمان (متر بر مجذور ثانیه)", a_c, "m/s²", src,
-                 required=not self.na("comb"))
+                 required=not self.na("comb") and a_c is not None)
+        if self.vp_comb != self.vp:
+            self.add(sec, "vp_comb", "سرعت آزمون همزمان (km/h)", self.vp_comb, "km/h", "۱۰۰ یا 0.9Vmax (بند پ-۴-۲)")
         self.add(sec, "max_front", "حداکثر مسافت توقف توصیه شده چرخ جلو (متر)", _fmt(s_f), "m", src + " · 0.1V+V²/k")
         self.add(sec, "max_rear", "حداکثر مسافت توقف توصیه شده چرخ عقب (متر)", _fmt(s_r), "m", src + " · 0.1V+V²/k")
-        self.add(sec, "max_comb", "حداکثر مسافت توقف توصیه شده همزمان (متر)", _fmt(s_c), "m", src + " · 0.1V+V²/k",
+        self.add(sec, "max_comb", "حداکثر مسافت توقف توصیه شده همزمان (متر)", _fmt(s_c), "m",
+                 "0.0060 V² (بند پ-۴-۳)" if self.prof["combined"] == "r78" else src + " · 0.1V+V²/k",
                  required=not self.na("comb"))
         self.add(sec, "u_decel", "عدم قطعیت شتاب منفی (m/s2)", self.u["decel"], "m/s²", "گزارش آزمایشگاه")
         self.add(sec, "u_dist", "عدم قطعیت مسافت (m)", self.u["distance"], "m", "گزارش آزمایشگاه")
@@ -169,7 +193,7 @@ class Builder:
             V = s["V"] if s else None
             L = s["L"] if s else None
             m = s["amfdd"] if s else None
-            Lc = S.corrected_distance(L, V, self.vp)
+            Lc = self.lc(L, V, slot)
             self.add(sec, f"{slot}_V", f"سرعت آزمون {fa} (V (km/h))", V, "km/h", src)
             if brake == "combined":
                 fh, sh = self.force(slot, s, "front")
@@ -184,15 +208,55 @@ class Builder:
             ok_a = None if m is None or a_min is None else m >= a_min
             self.add(sec, f"{slot}_minv", f"حداقل شتاب منفی {fa}", S.verdict(ok_a), "",
                      f"IF(αmfdd ≥ {a_min})", kind="verdict")
-            self.add(sec, f"{slot}_Lc", f"مسافت تصحیح شده {fa} (Lc (m))", _fmt(Lc), "m", "Lc = L × (Vp/V)²")
+            self.add(sec, f"{slot}_Lc", f"مسافت تصحیح شده {fa} (Lc (m))", _fmt(Lc), "m", self.lc_src())
             ok_s = None if Lc is None or s_max is None else Lc <= s_max
             self.add(sec, f"{slot}_maxv", f"حداکثر مسافت توقف {fa}", S.verdict(ok_s), "",
                      f"IF(Lc ≤ {_fmt(s_max)})", kind="verdict")
-            res = None if ok_a is None or ok_s is None else (ok_a and ok_s)
-            self.add(sec, f"{slot}_res", f"نتیجه {fa}", S.verdict(res), "", "هر دو شرط", kind="verdict")
+            if a_min is None:
+                res, rule = ok_s, "شرط مسافت"
+            elif self.prof["pass_rule"] == "or":
+                res = None if ok_a is None and ok_s is None else bool(ok_a or ok_s)
+                rule = "مسافت «یا» شتاب (بند پ-۳-۳)"
+            else:
+                res, rule = (None if ok_a is None or ok_s is None else (ok_a and ok_s)), "هر دو شرط"
+            self.add(sec, f"{slot}_res", f"نتیجه {fa}", S.verdict(res), "", rule, kind="verdict")
             if res is False and brake != "combined":
                 self.low_force_hint(sec, fa, brake, fN)
-            self.prob(sec, slot, [(m, a_min, self.u["decel"], "min"), (Lc, s_max, self.u["distance"], "max")])
+            crit = [(Lc, s_max, self.u["distance"], "max")]
+            if a_min is not None:
+                crit.insert(0, (m, a_min, self.u["decel"], "min"))
+            self.prob(sec, slot, crit)
+
+    def lc_src(self):
+        return ("Ss = 0.1Vs + (Sa − 0.1Va)·Vs²/Va² (بند ۶-۳-۲)" if self.prof["correction"] == "r78"
+                else "Lc = L × (Vp/V)²")
+
+    def wet_r78(self, sec, grp, fa, side, res):
+        """استاندارد ۱۴۰۳ بند پ-۶: پایه = میانگین توقف‌های خشک معتبر همان ترمز در فایل خشک (استاندارد: ۳ توقف)؛
+        قبولی: شتاب ۰٫۵–۱ ثانیه خیس ≥ ۶۰٪ پایه  و  حداکثر شتاب خیس (بدون ۰٫۵ ثانیه پایانی) ≤ ۱۲۰٪ پایه."""
+        d = res["dry"]
+        base = []
+        if d.get("file") and d.get("s"):
+            base = [x for x in self.files[d["file"]]["stops"] if x["valid"] and x["brake"] == side
+                    and x.get("dec_05_10") is not None and x.get("amax_ex") is not None]
+        if base and len(base) != 3:
+            self.issue("warning", sec, f"آزمون پایه ترمز خیس {fa}: {len(base)} توقف خشک معتبر پیدا شد؛ استاندارد ۳ توقف می‌خواهد")
+        bd = sum(x["dec_05_10"] for x in base) / len(base) if base else None
+        bm = sum(x["amax_ex"] for x in base) / len(base) if base else None
+        wd, wm = res["wet"]["dec"], res["wet"]["amax_ex"]
+        self.add(sec, f"{grp}_base_dec", f"میانگین شتاب ۰٫۵–۱ ثانیه آزمون پایه {fa} (m/s2)", _fmt(bd), "m/s²",
+                 f"میانگین {len(base)} توقف خشک", required=False)
+        self.add(sec, f"{grp}_wet_dec", f"شتاب ۰٫۵–۱ ثانیه توقف خیس {fa} (m/s2)", wd, "m/s²", "توقف خیس", required=False)
+        self.add(sec, f"{grp}_base_amax", f"میانگین حداکثر شتاب آزمون پایه {fa} (m/s2)", _fmt(bm), "m/s²",
+                 "بدون ۰٫۵ ثانیه پایانی", required=False)
+        self.add(sec, f"{grp}_wet_amax", f"حداکثر شتاب توقف خیس {fa} (m/s2)", wm, "m/s²", "بدون ۰٫۵ ثانیه پایانی",
+                 required=False)
+        ok1 = None if bd is None or wd is None else wd >= 0.6 * bd
+        ok2 = None if bm is None or wm is None else wm <= 1.2 * bm
+        ok = None if ok1 is None or ok2 is None else (ok1 and ok2)
+        self.add(sec, f"{grp}_res", f"نتیجه {fa}", S.verdict(ok), "", "شتاب ≥ ۶۰٪ پایه و حداکثر ≤ ۱۲۰٪ پایه (بند پ-۶-۵)",
+                 kind="verdict")
+        return ok
 
     def control_kind(self, side):
         cert = str(self.st.get(f"cal_{side}_cert") or "")
@@ -252,6 +316,10 @@ class Builder:
             if self.na("wet") or self.na(grp):
                 self.add(sec, f"{grp}_na", fa, "کاربرد ندارد", source="تصمیم کارشناس", kind="text")
                 continue
+            if not loaded and self.prof["wet_unladen"] == "cbs_only" and self.man("brake_cbs") != "بله":
+                self.add(sec, f"{grp}_na", fa, "کاربرد ندارد",
+                         source="استاندارد ۱۴۰۳ بند پ-۶-۲-۲: بارگیری کم فقط برای ترمز ترکیبی (CBS)", kind="text")
+                continue
             self.add(sec, f"{grp}_km", f"کیلومتر شمار {fa}", self.man(f"{grp}_km"), "km", "ورود دستی")
             self.add(sec, f"{grp}_vp", f"سرعت آزمون توصیه شده {fa} (Vp km/h)", self.vp, "km/h", self.vp_src)
             self.add(sec, f"{grp}_gear", f"دنده انتخاب شده {fa}", self.man(f"{grp}_gear"), "", "ورود دستی", kind="text")
@@ -267,9 +335,11 @@ class Builder:
                 L = s["L"] if s else None
                 m = s["amfdd"] if s else None
                 amax = s["amax"] if s else None
-                Lc = S.corrected_distance(L, V, self.vp)
+                Lc = self.lc(L, V)
                 fN, fsrc = self.force(slot, s, side)
-                res[cond] = {"V": V, "L": L, "Lc": Lc, "m": m, "amax": amax, "N": fN}
+                res[cond] = {"V": V, "L": L, "Lc": Lc, "m": m, "amax": amax, "N": fN,
+                             "dec": s.get("dec_05_10") if s else None, "amax_ex": s.get("amax_ex") if s else None,
+                             "s": s, "file": fname}
                 if cond == "dry":
                     req = S.wet_min_decel(m)
                     self.add(sec, f"{grp}_minwet", f"حداقل شتاب منفی توصیه شده برای ترمز خیس {fa} (m/s2)",
@@ -277,16 +347,19 @@ class Builder:
                 self.add(sec, f"{slot}_V", f"سرعت آزمون ترمز {cfa} {fa} V(km/h)", V, "km/h", src)
                 self.add(sec, f"{slot}_amfdd", f"عملکرد اندازه‌گیری شده ترمز {cfa} {fa} αmfdd (m/s2)", m, "m/s²", src)
                 self.add(sec, f"{slot}_L", f"عملکرد اندازه‌گیری شده ترمز {cfa} {fa} L(m)", L, "m", src)
-                self.add(sec, f"{slot}_Lc", f"مسافت توقف تصحیح شده ترمز {cfa} {fa} Lc (m)", _fmt(Lc), "m", "Lc = L × (Vp/V)²")
+                self.add(sec, f"{slot}_Lc", f"مسافت توقف تصحیح شده ترمز {cfa} {fa} Lc (m)", _fmt(Lc), "m", self.lc_src())
                 self.add(sec, f"{slot}_amax", f"حداکثر شتاب منفی ترمز {cfa} {fa} αmax(m/s2)", amax, "m/s²", src)
                 self.add(sec, f"{slot}_N", f"نیروی قسمت کنترل ترمز {cfa} {fa} (N)", _fmt(fN, 1), "N", fsrc)
                 self.add(sec, f"{slot}_temp", f"دمای ترمز {cfa} {fa} (°C)", self.man(f"{slot}_temp"), "°C", "ورود دستی")
             req = S.wet_min_decel(res["dry"]["m"])
-            ok = None if req is None or res["wet"]["m"] is None else res["wet"]["m"] >= round(req, 2)
-            self.add(sec, f"{grp}_res", f"نتیجه {fa}", S.verdict(ok), "", "IF(αmfdd خیس ≥ 0.6×αmfdd خشک)", kind="verdict")
+            if self.prof["wet"] == "r78":
+                ok = self.wet_r78(sec, grp, fa, side, res)
+            else:
+                ok = None if req is None or res["wet"]["m"] is None else res["wet"]["m"] >= round(req, 2)
+                self.add(sec, f"{grp}_res", f"نتیجه {fa}", S.verdict(ok), "", "IF(αmfdd خیس ≥ 0.6×αmfdd خشک)", kind="verdict")
             if ok is False:
                 self.low_force_hint(sec, fa, side, res["wet"]["N"])
-            if req is not None and res["wet"]["m"] is not None:
+            if req is not None and res["wet"]["m"] is not None and not self.r78:
                 p = S.probability_of_compliance(res["wet"]["m"], req, self.u["decel"], "min")
                 self.add(sec, f"{grp}_pc", "احتمال انطباق", f"{p * 100:.0f}%", "", "JCGM 106", required=False,
                          kind="text", note="پیش از استفاده رسمی توسط مدیر کیفیت تأیید شود")
@@ -321,13 +394,17 @@ class Builder:
             if self.na("fade") or self.na(grp):
                 self.add(sec, f"{grp}_na", fa, "کاربرد ندارد", source="تصمیم کارشناس", kind="text")
                 continue
+            if self.moped and not self.prof["fade_mopeds"]:
+                self.add(sec, f"{grp}_na", fa, "کاربرد ندارد",
+                         source="استاندارد ۱۴۰۳ بند پ-۷-۱ (ب): فقط L3 ، L4 ، L5 ، L7", kind="text")
+                continue
             si, fi = self.stop(f"{grp}_init")
             sf, ff = self.stop(f"{grp}_final")
             for s, fn, slot, nm in ((si, fi, f"{grp}_init", "پایه اولیه"), (sf, ff, f"{grp}_final", "پایه نهایی")):
                 if s is None:
                     self.issue("error", sec, f"برای «آزمون {nm}» هیچ توقفی انتخاب نشده است")
                 self.check_stop(slot, s, fn)
-            Lci = S.corrected_distance(si["L"], si["V"], self.vp) if si else None
+            Lci = self.lc(si["L"], si["V"]) if si else None
             smax = S.fade_max_distance(Lci, si["V"] if si else None)
             self.add(sec, f"{grp}_km", f"کیلومتر شمار {fa}", self.man(f"{grp}_km"), "km", "ورود دستی")
             self.add(sec, f"{grp}_smax", f"حداکثر مسافت توصیه شده {fa} (متر)", _fmt(smax), "m",
@@ -337,7 +414,7 @@ class Builder:
                 src = self.src(slot)
                 V = s["V"] if s else None
                 L = s["L"] if s else None
-                Lc = S.corrected_distance(L, V, self.vp)
+                Lc = self.lc(L, V)
                 fN, fsrc = self.force(slot, s, side)
                 forces[nm] = fN
                 self.add(sec, f"{slot}_V", f"سرعت آزمون پایه {nm} {fa} V(km/h)", V, "km/h", src)
@@ -345,14 +422,23 @@ class Builder:
                          s["amfdd"] if s else None, "m/s²", src)
                 self.add(sec, f"{slot}_L", f"عملکرد اندازه گیری شده آزمون پایه {nm} {fa} L(m)", L, "m", src)
                 self.add(sec, f"{slot}_Lc", f"عملکرد اندازه گیری شده آزمون پایه {nm} {fa} Lc (m)", _fmt(Lc), "m",
-                         "Lc = L × (Vp/V)²")
+                         self.lc_src())
                 self.add(sec, f"{slot}_N", f"نیروی قسمت کنترل آزمون پایه {nm} {fa} (N)", _fmt(fN, 1), "N", fsrc)
                 self.add(sec, f"{slot}_temp", f"دمای ترمز آزمون پایه {nm} {fa} (°C)", self.man(f"{slot}_temp"), "°C", "ورود دستی")
                 self.add(sec, f"{slot}_note", f"ملاحظات آزمون پایه {nm} {fa}", self.man(f"{slot}_note") or "-", "",
                          "ورود دستی", required=False, kind="text")
-            Lcf = S.corrected_distance(sf["L"], sf["V"], self.vp) if sf else None
+            Lcf = self.lc(sf["L"], sf["V"]) if sf else None
             ok = None if Lcf is None or smax is None else Lcf <= smax
-            self.add(sec, f"{grp}_res", f"نتیجه {fa}", S.verdict(ok), "", "IF(Lc نهایی ≤ حداکثر مسافت)", kind="verdict")
+            rule = "IF(Lc نهایی ≤ حداکثر مسافت)"
+            if self.prof["fade"] == "distance_or_mfdd":
+                mi, mf = (si or {}).get("amfdd"), (sf or {}).get("amfdd")
+                ok_m = None if mi is None or mf is None else mf >= 0.6 * mi
+                if mi is not None:
+                    self.add(sec, f"{grp}_minmfdd", f"حداقل MFDD آزمون داغ {fa} (۶۰٪ پایه)", _fmt(0.6 * mi), "m/s²",
+                             "بند پ-۷-۵ (ب)", required=False)
+                ok = None if ok is None and ok_m is None else bool(ok or ok_m)
+                rule = "مسافت «یا» MFDD داغ ≥ ۶۰٪ پایه (بند پ-۷-۵)"
+            self.add(sec, f"{grp}_res", f"نتیجه {fa}", S.verdict(ok), "", rule, kind="verdict")
             if Lcf is not None and smax is not None:
                 p = S.probability_of_compliance(Lcf, smax, self.u["distance"], "max")
                 self.add(sec, f"{grp}_pc", "احتمال انطباق", f"{p * 100:.0f}%", "", "JCGM 106", required=False,

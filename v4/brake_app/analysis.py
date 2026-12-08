@@ -292,6 +292,25 @@ def _measure(rec, a, how, lf, lr, vp, force_cal, k, l_start="vp"):
     decs = _smoothed_decel(t, v, a, b, rec.gaps) if b - a > 4 else []
     amax = max(decs) if decs else None
 
+    # برای آزمون ترمز خیس طبق استاندارد ۱۳۲۶۳:۱۴۰۳ (R78) بند پ-۶:
+    #   dec_05_10 = میانگین شتاب منفی در بازه ۰٫۵ تا ۱٫۰ ثانیه پس از فعال‌شدن کنترل ترمز
+    #   amax_ex   = حداکثر شتاب منفی در کل توقف به‌جز ۰٫۵ ثانیه پایانی
+    def v_at(tt):
+        for i in range(a, b + 1):
+            if t[i] >= tt:
+                if i == a:
+                    return v[i]
+                f = (tt - t[i - 1]) / (t[i] - t[i - 1]) if t[i] > t[i - 1] else 0
+                return v[i - 1] + f * (v[i] - v[i - 1])
+        return None
+    v05, v10 = v_at(t[a] + 0.5), v_at(t[a] + 1.0)
+    dec_05_10 = (v05 - v10) / 3.6 / 0.5 if (v05 is not None and v10 is not None) else None
+    b_ex = b
+    while b_ex > a and t[b] - t[b_ex] < 0.5:
+        b_ex -= 1
+    decs_ex = _smoothed_decel(t, v, a, b_ex, rec.gaps) if b_ex - a > 4 else []
+    amax_ex = max(decs_ex) if decs_ex else None
+
     # نیروها
     def active_mean(sig, lv):
         vals = [sig[i] for i in range(a, b + 1) if sig[i] > lv["thr"]]
@@ -376,6 +395,8 @@ def _measure(rec, a, how, lf, lr, vp, force_cal, k, l_start="vp"):
         "Lc": round(Lc, 2) if Lc is not None else None,
         "amfdd": round(m, 2) if m is not None else None,
         "amax": round(amax, 2) if amax is not None else None,
+        "dec_05_10": round(dec_05_10, 2) if dec_05_10 is not None else None,
+        "amax_ex": round(amax_ex, 2) if amax_ex is not None else None,
         "duration": round(t[b] - t[a], 2),
         "force_front_raw": round(fm, 5) if (fm is not None and f_on) else None,
         "force_rear_raw": round(rm, 5) if (rm is not None and r_on) else None,

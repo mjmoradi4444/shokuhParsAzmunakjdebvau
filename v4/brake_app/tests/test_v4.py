@@ -85,6 +85,15 @@ fk = {f["key"]: f for f in b.fields}
 check("ترمز عقب کاسه‌ای: آزمون خیس عقب «کاربرد ندارد»", fk.get("wet_u_r_na", {}).get("value") == "کاربرد ندارد"
       and "wet_u_r_dry_V" not in fk)
 check("ترمز جلو دیسکی: آزمون خیس جلو لازم است و کیلومترشمار اجباری", fk["wet_u_f_km"]["status"] == "missing")
+check("تصحیح مسافت R78: Ss = 0.1Vs + (Sa−0.1Va)Vs²/Va²",
+      abs(S2.corrected_distance(36.23, 60.63, 60, "r78") - (6 + (36.23 - 6.063) * 3600 / 60.63 ** 2)) < 1e-9)
+check("روش پیش‌فرض = روش فعلی آزمایشگاه", S2.profile({})["pass_rule"] == "and")
+check("استاندارد ۱۴۰۳: سرعت آزمون همزمان = کمترِ ۱۰۰ و 0.9Vmax", S2.combined_test_speed(120) == 100 and S2.combined_test_speed(90) == 81)
+b2 = P2.Builder({"manual": {"vmax": "120", "category": "moped_2w"}, "assign": {}, "na": {}}, {},
+                dict(s, vp=40, standard_profile="inso1403")).build()
+fk2 = {f["key"]: f for f in b2.fields}
+check("استاندارد ۱۴۰۳: اتلاف حرارت برای موتور گازی «کاربرد ندارد» و خیس بدون بار فقط برای CBS",
+      fk2.get("fade_f_na", {}).get("value") == "کاربرد ندارد" and fk2.get("wet_u_f_na", {}).get("value") == "کاربرد ندارد")
 from brake_app.sheet import sheet_html  # noqa: E402
 h = sheet_html("BIKE", {"brake_rear_type": "کاسه‌ای", "vmax": "118"})
 check("برگه کنار پیست: ترمز عقب کاسه‌ای ← بدون بخش خیس عقب، حداکثر سرعت چاپ می‌شود",

@@ -92,6 +92,18 @@ def manager_case_summary(bike):
 
 
 _tokens = set()
+_CODE_MTIME = {p: p.stat().st_mtime for p in Path(__file__).resolve().parent.glob("*.py")}
+
+
+def code_changed():
+    """پس از نصب نسخه جدید، تا پنجره سامانه بسته و باز نشود کد قدیمی اجرا می‌شود — به کاربر خبر بده."""
+    for p, m in _CODE_MTIME.items():
+        try:
+            if p.stat().st_mtime != m:
+                return True
+        except OSError:
+            return True
+    return any(p not in _CODE_MTIME for p in Path(__file__).resolve().parent.glob("*.py"))
 _fails = {}                      # ip → زمان تلاش‌های ناموفق کد ورود (جلوگیری از حدس‌زدن کد از اینترنت)
 FAIL_MAX, FAIL_WINDOW = 8, 15 * 60
 
@@ -210,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             if u.path == "/api/hello":
-                return self.send_json({"local": self.is_local(), "version": VERSION,
+                return self.send_json({"local": self.is_local(), "version": VERSION, "restart": code_changed(),
                                        "lan_access": bool(store.load_settings().get("lan_access")),
                                        "has_code": bool(store.load_settings().get("lan_code_hash"))})
             if u.path == "/api/lan_info":
