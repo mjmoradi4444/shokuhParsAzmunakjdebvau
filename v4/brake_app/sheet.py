@@ -3,29 +3,11 @@
 همان فیلدهای «اطلاعات روز آزمون» سامانه، به همان ترتیب، تا وارد کردنش در دفتر یک‌به‌یک باشد.
 اگر پرونده موتور وجود داشته باشد، مقادیر ثبت‌شده (مثل حداکثر سرعت) از پیش چاپ می‌شوند.
 """
-import datetime as _dt
 from html import escape
 
 CATS = [("moped_2w", "L1 گازی دوچرخ"), ("moped_3w", "L2 گازی سه‌چرخ"), ("motorcycle_2w", "L3 موتورسیکلت دوچرخ"),
         ("sidecar", "L4 با سایدکار"), ("motorcycle_3w", "L5 سه‌چرخ")]
 SIDE = {"f": "جلو", "r": "عقب"}
-
-
-def _jalali(d):
-    gy, gm, gd = d.year, d.month, d.day
-    g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
-    gy2 = gy + 1 if gm > 2 else gy
-    days = 355666 + (365 * gy) + ((gy2 + 3) // 4) - ((gy2 + 99) // 100) + ((gy2 + 399) // 400) + gd + g_d_m[gm - 1]
-    jy = -1595 + (33 * (days // 12053))
-    days %= 12053
-    jy += 4 * (days // 1461)
-    days %= 1461
-    if days > 365:
-        jy += (days - 1) // 365
-        days = (days - 1) % 365
-    jm = 1 + days // 31 if days < 186 else 7 + (days - 186) // 30
-    jd = 1 + (days % 31 if days < 186 else (days - 186) % 30)
-    return f"{jy}/{jm:02d}/{jd:02d}"
 
 
 def sheet_html(bike="", manual=None):

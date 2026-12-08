@@ -469,7 +469,8 @@ class Builder:
             if not a:
                 continue
             grp = SLOT_BY_KEY[slot][1] if slot in SLOT_BY_KEY else ""
-            skipped = self.na(grp) or (slot == "t0_comb" and self.na("comb"))
+            if self.na(grp) or (slot == "t0_comb" and self.na("comb")):
+                continue                     # آزمون «انجام نشده» — تکراری بودن توقفش مهم نیست
             k = (a["file"], a["stop"])
             used.setdefault(k, []).append(slot)
         for (fn, sid), slots in used.items():

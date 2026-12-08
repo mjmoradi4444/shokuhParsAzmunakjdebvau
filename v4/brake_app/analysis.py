@@ -21,8 +21,6 @@
   نیروی کنترل    : میانگین نیروی لودسل در فاز فعال ترمزگیری
   نوع ترمز       : از اینکه کدام لودسل فعال بوده (جلو / عقب / هر دو = همزمان)
 """
-import math
-
 from .calib import cert_correct_n
 
 STOP_KMH = 0.5
@@ -123,7 +121,7 @@ def detect_stops(rec, vp=60.0, force_cal=None, l_start="vp"):
     force_cal: {"front": (gain, offset), "rear": (gain, offset)} برای تبدیل ولت به نیوتن.
                اگر None باشد و واحد ولت است، نیرو «کالیبره‌نشده» گزارش می‌شود.
     """
-    t, v, d = rec.t, rec.v, rec.dist
+    t, v = rec.t, rec.v
     n = len(t)
     lf = channel_levels(rec.front, rec.force_unit)
     lr = channel_levels(rec.rear, rec.force_unit)

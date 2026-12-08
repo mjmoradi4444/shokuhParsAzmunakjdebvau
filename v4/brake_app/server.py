@@ -63,10 +63,15 @@ def manual_keys(bike):
 def entry_stats(case):
     """ورودی‌های دستی: چندتا کنار پیست با گوشی، چندتا پشت رایانه، چندتا از «شرایط امروز»."""
     meta = case.get("manual_meta") or {}
-    out = {"mobile": 0, "desktop": 0, "today": 0, "first": None, "last": None}
+    out = {"mobile": 0, "desktop": 0, "today": 0, "offline": 0, "first": None, "last": None}
     for m in meta.values():
-        out["today" if m.get("src") == "today" else m.get("via", "desktop")] = \
-            out.get("today" if m.get("src") == "today" else m.get("via", "desktop"), 0) + 1
+        if m.get("src") == "today":
+            out["today"] += 1
+        elif m.get("via") == "offline":       # ثبت کنار پیست بدون اینترنت، ارسال بعدی
+            out["mobile"] += 1
+            out["offline"] += 1
+        else:
+            out[m.get("via", "desktop")] = out.get(m.get("via", "desktop"), 0) + 1
         at = m.get("at")
         if at:
             out["first"] = min(out["first"] or at, at)
@@ -470,13 +475,31 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_json({"error": f"این فیلد ورودی دستی نیست: {bad[0]}"}, 400)
                     clean = {k: store.normalize_manual(k, v) for k, v in changes.items()}
                     meta = case.setdefault("manual_meta", {})
+                    # ورودی که در حالت بدون اینترنت روی گوشی ثبت شده و حالا ارسال می‌شود: زمان واقعی ثبت کنار پیست
+                    client_at = str(data.get("client_at") or "")[:19] if data.get("offline") else ""
+                    if client_at and not re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$", client_at):
+                        client_at = ""
+                    if client_at:
+                        newer = [k for k in clean if (meta.get(k) or {}).get("at", "") > client_at
+                                 and str(case["manual"].get(k, "")) != str(clean[k])]
+                        if newer:
+                            m0 = meta[newer[0]]
+                            return self.send_json({"error": f"برای «{newer[0]}» بعد از ثبت گوشی ({client_at.replace('T', ' ')}) "
+                                                            f"مقدار «{case['manual'].get(newer[0])}» توسط {m0.get('by', '')} "
+                                                            f"در {m0.get('at', '').replace('T', ' ')} ثبت شده؛ "
+                                                            "مقدار گوشی جایگزین نشد", "conflict": True}, 409)
                     for k, v in clean.items():
                         case["manual"][k] = v
-                        meta[k] = {"at": store.now(), "by": user, "via": self.via(),
+                        meta[k] = {"at": store.now(), "by": user, "via": "offline" if client_at else self.via(),
                                    "src": "today" if data.get("use_today") else "typed"}
+                        if client_at:
+                            meta[k]["entered_at"] = client_at
                     store.save_case(case)
                     store.audit(bike, "ثبت شرایط محیطی امروز در پرونده" if data.get("use_today")
-                                else "ویرایش اطلاعات روز آزمون", {**clean, "via": self.via()}, user)
+                                else ("ارسال اطلاعات ثبت‌شده در حالت بدون اینترنت گوشی" if client_at
+                                      else "ویرایش اطلاعات روز آزمون"),
+                                {**clean, "via": "offline" if client_at else self.via(),
+                                 **({"entered_at": client_at} if client_at else {})}, user)
                     if any(k in store.WEATHER_KEYS for k in clean) and not data.get("use_today"):
                         store.save_today_weather(clean, user, bike)
                 elif u.path == "/api/na":

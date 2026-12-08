@@ -1,4 +1,4 @@
-/* سامانه آزمون ترمز — نسخه ۴٫۱ · صفحه کارشناس (رایانه و گوشی)
+/* سامانه آزمون ترمز — نسخه ۴ · صفحه کارشناس (رایانه و گوشی؛ حالت بدون اینترنت در offline.js)
    سه کار کارشناس: ۱) دیدن نتایج  ۲) ثبت اطلاعات روز آزمون (کنار پیست با گوشی)  ۳) ثبت نهایی */
 const S = {bikes: [], bike: null, data: null, tab: "results", filter: "all", q: "", today: null,
            track: location.pathname === "/m", local: true};
@@ -48,12 +48,23 @@ async function route() {
   if (S.bike) {
     if (!S.data || S.data.bike !== S.bike) {
       chrome(); $("#view").innerHTML = '<div class="empty">در حال خواندن فایل‌های دستگاه و محاسبه…</div>';
-      try { S.data = await api("/api/case?bike=" + encodeURIComponent(S.bike)); }
-      catch (e) { return fail(e); }
+      try { S.data = await api("/api/case?bike=" + encodeURIComponent(S.bike)); offStore(S.data); OFF.online = true; }
+      catch (e) {
+        if (!isNetErr(e)) return fail(e);
+        OFF.online = false;
+        S.data = offCaseData(S.bike);
+        if (!S.data) return fail(new Error("اتصال به سامانه نیست و این پرونده پیش از رفتن به پیست در گوشی آماده نشده است."));
+        if (S.tab !== "info") { S.tab = "info"; }
+      }
     }
   } else {
     S.data = null;
-    try { await loadBikes(); } catch (e) { return fail(e); }
+    try { await loadBikes(); OFF.online = true; }
+    catch (e) {
+      if (!isNetErr(e)) return fail(e);
+      OFF.online = false;
+      try { S.bikes = JSON.parse(lsGet("brake_off_bikes") || "[]"); } catch (_) { S.bikes = []; }
+    }
   }
   render();
 }
@@ -108,6 +119,7 @@ function render() { chrome(); if (S.bike && S.data) renderCase(); else renderLis
 async function loadBikes() {
   const j = await api("/api/bikes");
   S.bikes = j.bikes; $("#ver").textContent = "نسخه " + j.version;
+  lsSet("brake_off_bikes", JSON.stringify(S.bikes.map(b => ({name: b.name, locked: b.locked, updated: b.updated, runs: b.runs, files: b.files, status: b.status}))));
 }
 const bState = b => b.locked ? (b.status && b.status.lock_valid === false ? "bad" : "locked")
   : !b.updated ? "new" : (b.status && b.status.ready ? "ready" : "progress");
@@ -131,6 +143,8 @@ function renderList() {
   const stat = (l, v, dot) => `<div class="stat ${v ? "hot" : "zero"}"><div class="l">${l}${dot && v ? '<span class="dot"></span>' : ""}</div><div class="v num">${v}</div></div>`;
   const shown = bikes.filter(b => (S.filter === "all" || bState(b) === S.filter) && (!S.q || b.name.toLowerCase().includes(S.q.toLowerCase())));
   $("#view").innerHTML = `
+    ${offBanner()}
+    ${offPrepCard()}
     ${!who() ? `<div class="alert warn">${ICON.user}<div>نام خودتان را بنویسید تا ورودی‌ها به نام شما ثبت شود.</div><div class="sp"></div>
       <button class="btn small primary" onclick="askName()">نوشتن نام</button></div>` : ""}
     <div class="card">
@@ -167,26 +181,30 @@ function caseHeader() {
   const r = S.data.result, lk = r.locked;
   const miss = manualFields().filter(f => f.status === "missing").length;
   const [t, c] = r.lock_valid ? ["ثبت نهایی شده", "ok"] : lk ? ["ثبت نهایی باطل شده", "err"] : r.ready ? ["آماده ثبت نهایی", "info"] : ["نیازمند تکمیل", "warn"];
-  const ok1 = r.integrity.every(x => x.ok);
-  const steps = [["results", "نتایج از فایل‌ها", ok1 ? "done" : "bad", ok1 ? "کنترل‌ها سالم" : "نیازمند بررسی"],
+  const ok1 = r.integrity.every(x => x.ok), off = !!S.data.offline;
+  const steps = [["results", "نتایج از فایل‌ها", off ? "" : ok1 ? "done" : "bad", off ? "نیاز به اتصال" : ok1 ? "کنترل‌ها سالم" : "نیازمند بررسی"],
                  ["info", "اطلاعات روز آزمون", miss ? "" : "done", miss ? `${miss} مورد خالی` : "کامل"],
                  ["lock", "ثبت نهایی", r.lock_valid ? "done" : lk ? "bad" : "", r.lock_valid ? "قفل شد" : r.ready ? "آماده" : "—"],
                  ["lock", "فرم پرتال", (S.data.case.portal_reports || []).length ? "done" : "", (S.data.case.portal_reports || []).length ? "ارسال شد" : "—"]];
   return `<div class="card">
     <div class="card-h" style="margin-bottom:4px"><h2 class="casehead-name">وضعیت پرونده</h2><span class="chip ${c}">${t}</span><div class="sp"></div>
-      <span class="hint">${Object.keys(S.data.files).length} فایل دستگاه</span></div>
+      <span class="hint">${off ? "ذخیره‌شده در گوشی · " + esc((S.data.cached_at || "").replace("T", " ").slice(0, 16)) : Object.keys(S.data.files).length + " فایل دستگاه"}</span></div>
     <div class="steps">${steps.map(([k, tt, st, sub], i) => `<div class="step ${st} ${S.tab === k && i < 3 && st !== "done" && st !== "bad" ? "cur" : ""}" data-go="${k}">
       <div class="c">${st === "done" ? ICON.check.replace('width="20" height="20"', 'width="16" height="16"') : i + 1}</div><div class="t">${tt}</div><div class="s">${sub}</div></div>`).join("")}</div>
   </div>`;
 }
 function renderCase() {
-  const body = S.tab === "info" ? tabInfo() : S.tab === "lock" ? tabLock() : tabResults();
-  $("#view").innerHTML = caseHeader() + `<div class="pills hide-m-tabs" style="margin:0 0 14px">${TABS.map(([k, t]) =>
+  const body = S.data.offline && S.tab !== "info"
+    ? `<div class="card empty">${ICON.phone}<br><b>این بخش به اتصال به سامانه نیاز دارد.</b><br>کنار پیست فقط «اطلاعات روز آزمون» در دسترس است؛
+       بعد از برگشت به وای‌فای دفتر همه‌چیز خودکار به‌روز می‌شود.<br><button class="btn primary" style="margin-top:12px" data-tab="info">رفتن به اطلاعات روز آزمون</button></div>`
+    : S.tab === "info" ? tabInfo() : S.tab === "lock" ? tabLock() : tabResults();
+  $("#view").innerHTML = offBanner() + caseHeader() + `<div class="pills hide-m-tabs" style="margin:0 0 14px">${TABS.map(([k, t]) =>
     `<button class="pill ${S.tab === k ? "on" : ""}" data-tab="${k}">${t}</button>`).join("")}</div>` + body;
   document.querySelectorAll("[data-tab],[data-go]").forEach(x => x.onclick = () => go(S.bike, x.dataset.tab || x.dataset.go));
   bindCase();
 }
 async function post(path, body) {
+  if (S.data && S.data.offline) { toast("این کار به اتصال به سامانه نیاز دارد", true); return false; }
   try { S.data = await api(path, Object.assign({bike: S.bike, user: who()}, body)); render(); return true; }
   catch (e) { toast(e.message, true); return false; }
 }
@@ -326,19 +344,41 @@ function tabInfo() {
     <div style="text-align:center;margin:6px 0 18px"><button class="btn" onclick="sheet(S.bike)">${ICON.clip}برگه چاپی کنار پیست</button></div>`;
 }
 const STRUCT_KEYS = ["vmax", "category", "brake_front_type", "brake_rear_type", "brake_cbs"];
+function refreshInfoProgress(key) {
+  const f = F(key), box = document.querySelector(`[data-fld="${key}"]`);
+  if (box && f) { box.classList.toggle("missing", f.status === "missing"); box.classList.add("saved"); }
+  const fs = manualFields(), miss = fs.filter(x => x.status === "missing").length;
+  if ($("#prog")) $("#prog").style.width = Math.round((fs.length - miss) / fs.length * 100) + "%";
+  if ($("#missChip")) { $("#missChip").className = "chip " + (miss ? "warn" : "ok"); $("#missChip").textContent = miss ? `${miss} مورد خالی` : "کامل"; }
+}
+function saveOffline(key, value, el) {
+  try {
+    const v = offQueue(S.bike, key, value, who());
+    offApplyLocal(S.data, key, v);
+    if (el && el.value !== undefined) el.value = v;
+    refreshInfoProgress(key);
+    const ob = $("#offBar"); if (ob) ob.outerHTML = offBanner();
+    toast("در همین گوشی ذخیره شد — در وای‌فای دفتر خودکار ارسال می‌شود");
+    return true;
+  } catch (e) {
+    toast(e.message, true);
+    if (el) { el.value = (S.data.case.manual || {})[key] ?? ""; el.focus(); }
+    return false;
+  }
+}
 async function saveManual(key, value, el) {
   if (needWho()) return false;
+  if (S.data.offline || !OFF.online) return saveOffline(key, value, el);
   try {
     S.data = await api("/api/manual", {bike: S.bike, user: who(), values: {[key]: value}});
-    const f = F(key), box = document.querySelector(`[data-fld="${key}"]`);
-    if (box) { box.classList.toggle("missing", f.status === "missing"); box.classList.add("saved"); }
-    const fs = manualFields(), miss = fs.filter(x => x.status === "missing").length;
-    $("#prog").style.width = Math.round((fs.length - miss) / fs.length * 100) + "%";
-    $("#missChip").className = "chip " + (miss ? "warn" : "ok"); $("#missChip").textContent = miss ? `${miss} مورد خالی` : "کامل";
+    offStore(S.data);
+    refreshInfoProgress(key);
+    const miss = manualFields().filter(x => x.status === "missing").length;
     if (!miss || STRUCT_KEYS.includes(key)) { const y = window.scrollY; render(); window.scrollTo(0, y); }
     if (key === "vmax") toast(`سرعت آزمون این موتور: Vp = ${V("vp")} km/h`);
     return true;
   } catch (e) {
+    if (isNetErr(e)) { OFF.online = false; S.data = offCaseData(S.bike) || S.data; S.data.offline = true; return saveOffline(key, value, el); }
     toast(e.message, true);
     if (el) { el.value = (S.data.case.manual || {})[key] ?? ""; el.focus(); }
     return false;
@@ -544,3 +584,54 @@ function accessScreen() {
 // ---------------------------------------------------------------- شروع
 readHash();
 route();
+
+// ---------------------------------------------------------------- حالت بدون اینترنت (offline.js)
+function offBanner() {
+  const q = OFF.queue, bad = q.filter(x => x.error), wait = q.length - bad.length;
+  if (OFF.online && !q.length) return '<div id="offBar"></div>';
+  const rows = bad.map(x => `<li><b>${esc(x.bike)}</b> · ${esc(x.key)} = <span class="num">${esc(x.value)}</span> — ${esc(x.error)}
+      <button class="linkbtn" onclick="offRetry(${q.indexOf(x)});offTick()">دوباره</button> <button class="linkbtn" onclick="offDrop(${q.indexOf(x)});render()">حذف</button></li>`).join("");
+  return `<div id="offBar" class="alert ${OFF.online ? "info" : "warn"}" style="display:block">
+    <b>${OFF.online ? "اتصال برقرار است" : "بدون اتصال به سامانه — اطلاعات در همین گوشی ذخیره می‌شود."}</b>
+    ${!OFF.online ? "<br>این صفحه را نبندید و رفرش نکنید. وقتی به وای‌فای دفتر برگشتید، خودکار ارسال می‌شود." : ""}
+    ${wait ? `<br><span class="num">${wait}</span> مورد در صف ارسال` : ""}${OFF.online && wait ? ' <button class="btn small" onclick="offTick()">ارسال الان</button>' : ""}
+    ${bad.length ? `<br><b>${bad.length} مورد ارسال نشد:</b><ul style="margin:4px 0 0">${rows}</ul>` : ""}</div>`;
+}
+function offPrepCard() {
+  if (!(S.track || isMobile()) || !OFF.online) return "";
+  const open = S.bikes.filter(b => !b.locked), ready = open.filter(b => OFF.cache[b.name]).length;
+  return `<div class="card"><div class="card-h"><h3>کار بدون اینترنت کنار پیست</h3><div class="sp"></div>
+      <span class="chip ${ready === open.length && open.length ? "ok" : "warn"}">${ready} از ${open.length} پرونده آماده</span></div>
+    <p class="hint" style="margin-top:-6px">پیش از رفتن به پیست، روی وای‌فای دفتر این دکمه را بزنید. کنار پیست بدون هیچ شبکه‌ای می‌توانید
+      «اطلاعات روز آزمون» را وارد کنید؛ برگشتید، خودکار ارسال می‌شود. صفحه را کنار پیست نبندید.</p>
+    <button class="btn primary" id="offPrep">${ICON.phone}آماده‌سازی برای پیست</button></div>`;
+}
+async function offPrepare() {
+  const open = S.bikes.filter(b => !b.locked);
+  let ok = 0;
+  for (const b of open) {
+    try { offStore(await api("/api/case?bike=" + encodeURIComponent(b.name))); ok++; }
+    catch (e) { if (isNetErr(e)) { OFF.online = false; break; } }
+  }
+  toast(`${ok} پرونده برای کار بدون اینترنت در گوشی آماده شد`);
+  render();
+}
+async function offTick() {
+  const before = OFF.online;
+  const n = await offSync();
+  if (!OFF.queue.length || n) {
+    // آزمون اتصال وقتی صف خالی است
+    if (!n) { try { await api("/api/hello"); OFF.online = true; } catch (e) { if (isNetErr(e)) OFF.online = false; } }
+  }
+  if (n) {
+    toast(`${n} مورد ثبت‌شده کنار پیست به سامانه ارسال شد`);
+    if (S.bike) { S.data = null; await route(); return; }
+  }
+  if (before !== OFF.online || n) { if (S.data && OFF.online && S.data.offline) { S.data = null; await route(); } else render(); }
+  else { const ob = $("#offBar"); if (ob) ob.outerHTML = offBanner(); }
+}
+window.offTick = offTick; window.offRetry = offRetry; window.offDrop = offDrop;
+document.addEventListener("click", e => { if (e.target.closest("#offPrep")) offPrepare(); });
+window.addEventListener("online", offTick);
+window.addEventListener("offline", () => { OFF.online = false; const ob = $("#offBar"); if (ob) ob.outerHTML = offBanner(); });
+setInterval(offTick, 15000);

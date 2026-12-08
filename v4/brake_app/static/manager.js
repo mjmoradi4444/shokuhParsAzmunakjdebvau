@@ -74,7 +74,7 @@ async function openCase(bike) {
     ${d.overrides.length ? `<ul class="issues">${d.overrides.map(o => li("warning", `<b>${esc(o.label)}</b>: ${esc(o.file)} #${o.stop}
       ${o.system ? ` (سامانه: ${esc(o.system.file)} #${o.system.stop})` : ""} — دلیل: «${esc(o.reason)}» — ${esc(o.by)} · <span class="num">${esc(o.at)}</span>`)).join("")}</ul>` : '<p class="hint">ندارد — همه توقف‌ها با قاعده ثابت سامانه انتخاب شده‌اند.</p>'}
     <div class="msec">ورود اطلاعات روز آزمون</div>
-    <p class="hint">${d.entries.mobile || 0} مورد با گوشی کنار پیست · ${d.entries.desktop || 0} مورد پشت رایانه · ${d.entries.today || 0} مورد از «شرایط محیطی امروز»
+    <p class="hint">${d.entries.mobile || 0} مورد با گوشی کنار پیست${d.entries.offline ? ` (${d.entries.offline} مورد بدون اینترنت ثبت و بعداً ارسال شده)` : ""} · ${d.entries.desktop || 0} مورد پشت رایانه · ${d.entries.today || 0} مورد از «شرایط محیطی امروز»
       ${d.entries.first ? ` · از <span class="num">${esc(d.entries.first.replace("T", " "))}</span> تا <span class="num">${esc(d.entries.last.replace("T", " "))}</span>` : ""}</p>
     ${d.na.length ? `<div class="msec">آزمون‌های «انجام نشده»</div><p class="hint">${d.na.map(k => esc(NA_FA[k] || k)).join("، ")}</p>` : ""}
     <div class="msec">گزارش‌های پرتال</div>

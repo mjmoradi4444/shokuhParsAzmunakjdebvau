@@ -31,7 +31,8 @@ const ICON = {
 async function api(path, body) {
   const opt = body === undefined ? {headers: HEAD} : {method: "POST", headers: Object.assign({"Content-Type": "application/json"}, HEAD), body: JSON.stringify(body)};
   const r = await fetch(path, opt);
-  const j = await r.json().catch(() => ({error: "پاسخ نامعتبر از سرور"}));
+  const j = await r.json().catch(() => null);
+  if (j === null) { const e = new Error("پاسخ نامعتبر از سرور (شاید اتصال قطع است)"); e.status = 0; throw e; }
   if (!r.ok || j.error) { const e = new Error(j.error || r.statusText); e.status = r.status; e.login = j.login; e.access = j.access; throw e; }
   return j;
 }
