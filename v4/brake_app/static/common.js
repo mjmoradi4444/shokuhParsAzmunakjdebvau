@@ -96,4 +96,4 @@ async function checkRestart() {
     } else if (b) b.remove();
   } catch (e) { /* سرور در دسترس نیست — پیام‌های دیگر صفحه کافی است */ }
 }
-checkRestart(); setInterval(checkRestart, 60000);
+if (location.protocol !== "file:") { checkRestart(); setInterval(checkRestart, 60000); }   // اپ کنار پیست (APK) سرور محلی ندارد
