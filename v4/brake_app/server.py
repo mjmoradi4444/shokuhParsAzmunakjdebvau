@@ -369,6 +369,8 @@ class Handler(BaseHTTPRequestHandler):
             if not store.load_settings().get("manager_pin_hash"):
                 store.set_pin(data.get("pin"))
             elif not store.check_pin(data.get("pin")):
+                if not self.is_local():
+                    self.add_fail()          # حدس رمز مدیر از راه شبکه هم مثل کد گوشی قفل می‌شود
                 return self.send_json({"error": "رمز مدیر درست نیست"}, 403)
             tok = secrets.token_hex(16)
             _tokens.add(tok)

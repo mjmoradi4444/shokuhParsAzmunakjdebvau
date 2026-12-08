@@ -12,8 +12,12 @@ $("#navCases").onclick = () => scrollTo(0, 0);
 document.addEventListener("click", e => { const m = e.target.closest(".modal"); if (m && (e.target === m || e.target.closest("[data-close]"))) m.classList.remove("on"); });
 const tok = sessionStorage.getItem("brake_v4_mgr"); if (tok) HEAD["X-Manager-Token"] = tok;
 
+let needCode = false;
 async function start() {
-  const st = await api("/api/manager/status");
+  let st;
+  try { st = await api("/api/manager/status"); }
+  catch (e) { if (e.access) return showCode(); throw e; }
+  needCode = false;
   $("#ver").textContent = "نسخه " + st.version;
   if (!st.logged_in) return showLogin(st.has_pin);
   $("#mgrMain").style.display = ""; loadCases();
@@ -24,7 +28,24 @@ function showLogin(hasPin) {
   $("#loginHint").textContent = hasPin ? "رمز مدیر را وارد کنید." : "رمزی حداقل ۴ کاراکتری انتخاب کنید. این رمز برای بازکردن پرونده‌های قفل‌شده و تغییر تنظیمات لازم است.";
   $("#pin").focus();
 }
+function showCode() {
+  // صفحه مدیر از راه وای‌فای (نه روی خود رایانه سامانه): اول کد ورود گوشی، بعد رمز مدیر
+  needCode = true;
+  $("#login").style.display = "";
+  $("#loginTitle").textContent = "کد ورود گوشی";
+  $("#loginHint").textContent = "این صفحه از راه شبکه باز شده است. اول کد ورود گوشی را بزنید، بعد رمز مدیر را. روی خود رایانه سامانه (آدرس 127.0.0.1) کد لازم نیست.";
+  $("#pin").value = ""; $("#pin").focus();
+}
 $("#loginBtn").onclick = async () => {
+  if (needCode) {
+    try {
+      const c = $("#pin").value.trim();
+      await api("/api/access", {code: c});
+      lsSet("brake_lan_code", c); HEAD["X-Access-Code"] = c;
+      $("#login").style.display = "none"; $("#pin").value = ""; start();
+    } catch (e) { toast(e.message, true); }
+    return;
+  }
   try {
     const j = await api("/api/manager/login", {pin: $("#pin").value});
     HEAD["X-Manager-Token"] = j.token; try { sessionStorage.setItem("brake_v4_mgr", j.token); } catch (_) {}
