@@ -388,23 +388,32 @@ def integrity(bike, case, files, s):
     return checks, issues
 
 
-def _pa(v):
-    """فشار ذخیره‌شده پیش از نسخه ۴٫۳ به کیلوپاسکال بود (مثل 84.6) — تبدیل به پاسکال."""
+def _hpa(v):
+    """فشار محیط به هکتوپاسکال (واحد نمایشگر دستگاه پیست، مثل 846).
+    عدد پاسکالی (مثل 84600، نسخه ۴٫۳ تا ۴٫۵) یا کیلوپاسکالی (مثل 84.6، پیش از ۴٫۳) خودکار تبدیل می‌شود؛
+    این سه بازه هیچ هم‌پوشانی ندارند، پس تبدیل بی‌ابهام است."""
     try:
         x = float(v)
     except (TypeError, ValueError):
         return v
-    return f"{x * 1000:g}" if 0 < x < 200 else v
+    if 10000 <= x <= 200000:
+        return f"{round(x / 100, 2):g}"
+    if 0 < x < 200:
+        return f"{round(x * 10, 2):g}"
+    return v
+
+
+_pa = _hpa   # نام قدیمی، برای سازگاری
 
 
 def _migrate_pressure(case, bike, user=""):
-    """پرونده باز (قفل‌نشده) با فشار کیلوپاسکالی → پاسکال. پرونده قفل‌شده دست نمی‌خورد."""
+    """پرونده باز (قفل‌نشده) با فشار پاسکالی یا کیلوپاسکالی → هکتوپاسکال. پرونده قفل‌شده دست نمی‌خورد."""
     m = case.get("manual") or {}
     old = m.get("pressure_kpa")
-    if case.get("locked") or old in (None, "") or _pa(old) == old:
+    if case.get("locked") or old in (None, "") or _hpa(old) == old:
         return
-    m["pressure_kpa"] = _pa(old)
-    audit(bike, "تبدیل واحد فشار محیط از کیلوپاسکال به پاسکال", {"from": old, "to": m["pressure_kpa"]}, user)
+    m["pressure_kpa"] = _hpa(old)
+    audit(bike, "تبدیل واحد فشار محیط به هکتوپاسکال", {"from": old, "to": m["pressure_kpa"]}, user)
     save_case(case)
 
 
@@ -547,7 +556,7 @@ _FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫،", "0123
 NUM_RANGES = {            # کلید (یا پسوند) → (حداقل، حداکثر، عنوان)
     "ambient_temp": (-20, 60, "دمای محیط"),
     "humidity": (0, 100, "رطوبت"),
-    "pressure_kpa": (60000, 110000, "فشار محیط (پاسکال)"),   # نام کلید قدیمی مانده؛ واحد از نسخه ۴٫۳ پاسکال است
+    "pressure_kpa": (600, 1100, "فشار محیط (هکتوپاسکال)"),   # نام کلید قدیمی مانده؛ واحد از نسخه ۴٫۶ هکتوپاسکال (hPa) است
     "wind": (0, 40, "سرعت باد"),
     "_temp": (-20, 500, "دمای ترمز"),
     "_km": (0, 999999, "کیلومترشمار"),
@@ -606,8 +615,8 @@ def normalize_manual(key, value):
         x = float(v)
     except ValueError:
         raise ValueError(f"{name}: فقط یک عدد بنویسید (بازه یا متن مثل «۲۹-۳۰» پذیرفته نیست)")
-    if key == "pressure_kpa" and 60 <= x <= 110:
-        raise ValueError(f"فشار محیط را به پاسکال بنویسید، نه کیلوپاسکال (مثلاً {x * 1000:g} به‌جای {v})")
+    if key == "pressure_kpa":
+        x = float(_hpa(f"{x:g}"))   # پاسکال یا کیلوپاسکال → هکتوپاسکال (مثلاً گوشی یا اپی که هنوز نسخه قبل است)
     if not lo <= x <= hi:
         raise ValueError(f"{name}: عدد {v} خارج از محدوده معقول ({lo} تا {hi}) است")
     return f"{x:g}"
@@ -627,7 +636,7 @@ def get_today_weather():
         d = {}
     cur = d.get(today_key())
     if cur and cur.get("values", {}).get("pressure_kpa") not in (None, ""):
-        cur["values"]["pressure_kpa"] = _pa(cur["values"]["pressure_kpa"])
+        cur["values"]["pressure_kpa"] = _hpa(cur["values"]["pressure_kpa"])
     return cur
 
 

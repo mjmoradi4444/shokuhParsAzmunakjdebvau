@@ -57,7 +57,9 @@ function offCheck(key, value) {
   const text = /_gear$|^water_|^brake_|^category$|_note$|^remote_site$/.test(key);
   if (text) return /_gear$/.test(key) && v.toUpperCase() === "CVT" ? "CVT" : v;
   if (!/^-?\d+(\.\d+)?$/.test(v)) throw new Error("فقط یک عدد بنویسید (بازه یا متن پذیرفته نیست)");
-  if (key === "pressure_kpa" && +v >= 60 && +v <= 110) throw new Error(`فشار را به پاسکال بنویسید (مثلاً ${+v * 1000})`);
+  if (key === "pressure_kpa") { const x = +v;   // واحد: هکتوپاسکال؛ پاسکال/کیلوپاسکال خودکار تبدیل
+    if (x >= 10000 && x <= 200000) return String(Math.round(x) / 100); if (x > 0 && x < 200) return String(Math.round(x * 100) / 10);
+    if (x < 600 || x > 1100) throw new Error("فشار محیط را به هکتوپاسکال بنویسید (همان عدد دستگاه، مثلاً 846)"); }
   return v;
 }
 

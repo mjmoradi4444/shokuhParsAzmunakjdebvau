@@ -2,7 +2,7 @@
    داده‌ها در خود گوشی می‌ماند؛ هر وقت به سامانه دسترسی بود (وای‌فای دفتر، ngrok یا بعدها هاست) با «ارسال به سامانه»
    از همان راه رسمی سامانه (/api/manual با زمان واقعی ثبت) فرستاده می‌شود. کلید فیلدها دقیقاً همان کلیدهای سامانه است. */
 "use strict";
-const APP_VER = "1.0";
+const APP_VER = "1.1";
 const STORE_KEY = "trk_v1";
 const STRUCT = ["vmax", "category", "brake_front_type", "brake_rear_type", "brake_cbs"];
 
@@ -29,7 +29,7 @@ const CAT_OPTS = [["motorcycle_2w", "موتورسیکلت دوچرخ (L3)"], ["m
 const WATER_OPTS = ["بله", "خیر", "-"];
 const SIDE = {f: "جلو", r: "عقب"};
 function fieldMeta(k) {
-  const M = {ambient_temp: ["دمای محیط", "°C"], humidity: ["رطوبت", "%"], pressure_kpa: ["فشار محیط", "Pa"], wind: ["سرعت باد", "m/s"],
+  const M = {ambient_temp: ["دمای محیط", "°C"], humidity: ["رطوبت", "%"], pressure_kpa: ["فشار محیط", "hPa"], wind: ["سرعت باد", "m/s"],
              t0_temp_front: ["دمای ترمز جلو", "°C"], t0_temp_rear: ["دمای ترمز عقب", "°C"],
              water_front: ["آب در کاسه ترمز جلو؟", ""], water_rear: ["آب در کاسه ترمز عقب؟", ""],
              vmax: ["حداکثر سرعت موتور", "km/h"], category: ["دسته موتور", ""], brake_front_type: ["نوع ترمز جلو", ""],
@@ -73,7 +73,7 @@ const missing = b => needKeys(b).filter(k => val(b, k) === "");
 
 // ---------------------------------------------------------------- بررسی ورودی (همان قواعد سامانه)
 const FA_DIG = s => String(s).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٫/g, ".");
-const RANGES = {ambient_temp: [-20, 60, "دمای محیط"], humidity: [0, 100, "رطوبت"], pressure_kpa: [60000, 110000, "فشار محیط (پاسکال)"],
+const RANGES = {ambient_temp: [-20, 60, "دمای محیط"], humidity: [0, 100, "رطوبت"], pressure_kpa: [600, 1100, "فشار محیط (هکتوپاسکال)"],
                 wind: [0, 40, "سرعت باد"], vmax: [15, 350, "حداکثر سرعت موتور"]};
 function normalize(k, v) {
   v = FA_DIG(String(v ?? "").trim());
@@ -83,8 +83,8 @@ function normalize(k, v) {
   const r = RANGES[k] || (/_temp/.test(k) ? [-20, 500, "دمای ترمز"] : /_km$/.test(k) ? [0, 999999, "کیلومترشمار"] : null);
   if (!r) return v.slice(0, 300);
   if (!/^-?\d+(\.\d+)?$/.test(v)) throw new Error(`${r[2]}: فقط یک عدد بنویسید (بازه یا متن مثل «۲۹-۳۰» پذیرفته نیست)`);
-  const x = parseFloat(v);
-  if (k === "pressure_kpa" && x >= 60 && x <= 110) throw new Error(`فشار محیط را به پاسکال بنویسید، نه کیلوپاسکال (مثلاً ${x * 1000} به‌جای ${v})`);
+  let x = parseFloat(v);
+  if (k === "pressure_kpa") { if (x >= 10000 && x <= 200000) x = Math.round(x) / 100; else if (x > 0 && x < 200) x = Math.round(x * 100) / 10; }
   if (x < r[0] || x > r[1]) throw new Error(`${r[2]}: عدد ${v} خارج از محدوده معقول (${r[0]} تا ${r[1]}) است`);
   return String(x);
 }

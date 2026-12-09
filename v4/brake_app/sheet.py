@@ -137,7 +137,7 @@ i{{display:inline-block;width:11px;height:11px;border:1.3px solid #374151;border
 
 <section class="sec"><h3><span class="no">۲</span>شرایط محیطی امروز<span class="skip">مجاز: دما ۴ تا ۴۵ °C · باد حداکثر ۵ m/s</span></h3><div class="grid">
   {box("ambient_temp", "دمای محیط", "°C")}{box("humidity", "رطوبت", "%")}
-  {box("pressure_kpa", "فشار محیط", "Pa", hint="به پاسکال، مثلاً 84600")}{box("wind", "سرعت باد", "m/s")}
+  {box("pressure_kpa", "فشار محیط", "hPa", hint="به هکتوپاسکال، همان عدد دستگاه، مثلاً 846")}{box("wind", "سرعت باد", "m/s")}
 </div></section>
 
 <section class="sec"><h3><span class="no">۳</span>آزمون نوع 0 — ترمز سرد، تحت بار<span class="skip">دمای اولیه ۵۵ تا ۱۰۰ °C</span></h3><div class="grid">
