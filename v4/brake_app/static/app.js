@@ -94,7 +94,7 @@ function chrome() {
        <button class="btn hide-m" onclick="exp('xlsx')">${ICON.sheet}اکسل</button>
        <button class="btn iconbtn" title="بروزرسانی" onclick="reload()">${ICON.refresh}</button>${userBtnM()}`
     : `<button class="btn hide-m" onclick="sheet('')">${ICON.clip}برگه خالی کنار پیست</button>
-       <button class="btn hide-m" onclick="uploadPanel()">${ICON.upload}افزودن فایل</button>
+       <button class="btn" onclick="uploadPanel()">${ICON.upload}افزودن فایل</button>
        <button class="btn iconbtn" title="بروزرسانی" onclick="reload()">${ICON.refresh}</button>${userBtnM()}`;
   $("#bottomnav").innerHTML = inCase
     ? `<button onclick="go(null)">${ICON.list}پرونده‌ها</button>` +
@@ -530,7 +530,8 @@ async function phonePanel() {
     <p class="hint">اگر ویندوز پرسید که پایتون به شبکه دسترسی داشته باشد، «Allow» را بزنید (فقط شبکه خصوصی).</p>
     <button class="btn" data-close>بستن</button>`);
 }
-function uploadPanel() {
+async function uploadPanel() {
+  if (!S.testTypes) { try { S.testTypes = (await api("/api/test_types")).types; } catch (_) { S.testTypes = []; } }
   modal(`<h3>افزودن فایل‌های آزمون</h3>
     <p class="hint" style="margin-top:0">دو راه دارد، هر کدام راحت‌تر است:<br>
       <b>۱.</b> پوشه موتور را (مثلاً «002210 honda 150» با فایل‌های RUN داخلش) همین‌جا بکشید و رها کنید — نام پوشه همان نام پرونده می‌شود.<br>
@@ -539,9 +540,12 @@ function uploadPanel() {
     <label class="hint">نام پوشه موتورسیکلت (برای راه ۲)</label>
     <input class="f" id="upBike" list="bikeNames" placeholder="مثلاً: 002210 honda 150" value="${esc(S.bike || "")}">
     <datalist id="bikeNames">${S.bikes.map(b => `<option value="${esc(b.name)}">`).join("")}</datalist>
+    <label class="hint" style="display:block;margin-top:10px">این فایل کدام آزمون است؟ <b>(کنار پیست، برای فایل‌های RUN___01 و مانند آن)</b></label>
+    <select class="f" id="upTest"><option value="">نام فایل خودش نوع آزمون را دارد (khoshk ، babar ، glo ، …)</option>
+      ${(S.testTypes || []).map(t => `<option value="${esc(t.key)}">${esc(t.label)}</option>`).join("")}</select>
     <div class="drop" id="drop" style="margin-top:10px">پوشه یا فایل‌ها را اینجا رها کنید یا <button class="btn small" id="pick">انتخاب فایل</button>
       <input type="file" id="fileInput" multiple accept=".RUN,.run" hidden></div>
-    <p class="hint">نام هر فایل نوع آزمون را مشخص می‌کند (khoshk / khis ، babar / bibar ، glo / aghab ، tarkibi ، paye ، etlaf).
+    <p class="hint">کنار پیست: بعد از هر آزمون فایل را از رم‌ریدر بگذارید و نوعش را انتخاب کنید؛ سامانه همان لحظه می‌گوید قبول است یا باید تکرار شود و چرا.
       فایلی که قبلاً برای موتورسیکلت دیگری ثبت شده پذیرفته نمی‌شود.</p>
     <div id="upLog" class="hint"></div>
     <button class="btn" data-close>بستن</button>`);
@@ -568,12 +572,37 @@ async function uploadFiles(list, folder) {
   const bike = (folder || $("#upBike").value).trim();
   if (!bike) return toast("اول نام پوشه موتورسیکلت را بنویسید، یا خود پوشه را رها کنید", true);
   $("#upLog").innerHTML += `<div><b>${esc(bike)}</b></div>`;
+  const test = folder ? "" : ($("#upTest") ? $("#upTest").value : "");
+  let shown = false;
   for (const f of list) {
-    const r = await fetch(`/api/upload?bike=${encodeURIComponent(bike)}&name=${encodeURIComponent(f.name)}`, {method: "POST", body: f, headers: HEAD});
+    $("#upLog").innerHTML += `<div class="hint" data-busy>در حال بارگذاری و بررسی ${esc(f.name)} …</div>`;
+    const qs = `bike=${encodeURIComponent(bike)}&name=${encodeURIComponent(f.name)}&test=${encodeURIComponent(test)}` +
+               `&mtime=${f.lastModified || ""}&user=${encodeURIComponent(who())}`;
+    const r = await fetch(`/api/upload?${qs}`, {method: "POST", body: f, headers: HEAD});
     const j = await r.json().catch(() => ({}));
-    $("#upLog").innerHTML += `<div>${r.ok ? "✓" : "✕"} ${esc(f.name)} ${j.error ? "— " + esc(j.error) : ""}</div>`;
+    document.querySelectorAll("[data-busy]").forEach(x => x.remove());
+    $("#upLog").innerHTML += r.ok && j.quick ? quickCard(j) : `<div>${r.ok ? "✓" : "✕"} ${esc(f.name)} ${j.error ? "— " + esc(j.error) : ""}</div>`;
+    shown = shown || !!j.quick;
   }
-  S.data = null; await loadBikes(); go(bike);
+  S.data = null; await loadBikes();
+  if (!shown || folder) go(bike);
+  else $("#upLog").insertAdjacentHTML("beforeend", `<button class="btn" onclick="closeModal();go('${esc(bike).replace(/'/g, "\\'")}')">رفتن به پرونده</button>`);
+}
+
+function quickCard(j) {
+  // نتیجه بررسی فوری یک فایل کنار پیست
+  const q = j.quick, V = {pass: ["ok", "قبول — ادامه دهید"], fail: ["err", "رد — آزمون را تکرار کنید"],
+                         repeat: ["err", "نامعتبر — آزمون را تکرار کنید"], pending: ["warn", "ثبت شد — نتیجه بعد از فایل مرحله دیگر"]}[q.verdict] || ["warn", q.verdict];
+  const stops = (q.stops || []).map(x => `<tr><td>${x.id}</td><td>${esc(x.brake)}</td><td class="num ${x.speed_ok ? "" : "bad"}">${x.V ?? "—"}</td>
+      <td class="num">${x.L ?? "—"}</td><td class="num">${x.mfdd ?? "—"}</td><td>${x.valid && x.speed_ok ? "✓" : "✕"}</td></tr>`).join("");
+  return `<div class="card quick ${V[0]}" style="margin:10px 0;padding:12px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="chip ${V[0]}" style="font-size:15px">${V[1]}</span>
+      <b dir="ltr">${esc(j.file)}</b><span class="hint">${esc(q.test || "")}</span></div>
+    ${(q.reasons || []).length ? `<ul style="margin:8px 0 0;padding-inline-start:18px">${q.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+    ${(q.device || []).length ? `<div class="alert warn" style="margin-top:8px"><div><b>آمادگی دستگاه:</b><ul style="margin:4px 0 0;padding-inline-start:18px">${q.device.map(d => `<li>${esc(d.text)}</li>`).join("")}</ul></div></div>` : ""}
+    ${(q.results || []).length ? `<div style="margin-top:8px">${q.results.map(r => `<div>${esc(r.label)}: <b>${esc(r.value)}</b> ${r.note ? `<span class="hint">${esc(r.note)}</span>` : ""}</div>`).join("")}</div>` : ""}
+    ${stops ? `<table class="t" style="margin-top:8px;font-size:13px"><tr><th>توقف</th><th>ترمز</th><th>V (km/h)</th><th>L (m)</th><th>MFDD</th><th></th></tr>${stops}</table>
+      <div class="hint">سرعت آزمون این موتور Vp = ${q.vp} km/h</div>` : ""}</div>`;
 }
 
 // ---------------------------------------------------------------- ورود گوشی با کد

@@ -309,3 +309,9 @@ table.ov-t td.src bdi{margin-top:0}
 .savebar{position:sticky;bottom:12px;z-index:5;display:flex;justify-content:center;margin:16px 0 8px;pointer-events:none}
 .savebar .btn{pointer-events:auto;min-width:200px;box-shadow:0 8px 24px rgba(37,99,235,.35)}
 @media (max-width:820px){.savebar{bottom:84px}}
+/* بررسی فوری فایل کنار پیست */
+.card.quick{border-width:2px}
+.card.quick.ok{border-color:var(--ok, #16a34a)}
+.card.quick.err{border-color:var(--err, #dc2626)}
+.card.quick.warn{border-color:#f59e0b}
+.card.quick td.bad{color:var(--err, #dc2626);font-weight:700}

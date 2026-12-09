@@ -230,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"local": self.is_local(), "version": VERSION, "restart": code_changed(),
                                        "lan_access": bool(store.load_settings().get("lan_access")),
                                        "has_code": bool(store.load_settings().get("lan_code_hash"))})
+            if u.path == "/api/test_types":
+                return self.send_json({"types": [{"key": t[0], "label": t[1]} for t in store.TEST_TYPES]})
             if u.path == "/api/lan_info":
                 pub = (store.load_settings().get("public_url") or "").rstrip("/")
                 return self.send_json({"enabled": bool(store.load_settings().get("lan_access")),
@@ -559,8 +561,18 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0 or n > 200 * 1024 * 1024:
             return self.send_json({"error": "حجم فایل نامعتبر است"}, 400)
+        test = q.get("test", "").strip()
+        if test and test not in store.TEST_TYPE_BY_KEY:
+            return self.send_json({"error": "نوع آزمون نامعتبر است"}, 400)
+        name = store.tagged_name(test, name)
         d = store.tests_dir() / bike
         target = d / name
+        if target.exists() and test:
+            stem, ext = target.stem, target.suffix
+            i = 2
+            while (d / f"{stem} ({i}){ext}").exists():
+                i += 1
+            name = f"{stem} ({i}){ext}"; target = d / name
         if target.exists():
             return self.send_json({"error": f"فایلی با نام «{name}» در این پوشه هست؛ نام را عوض کنید"}, 409)
         case = store.load_case(bike, create=False)
@@ -573,8 +585,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": f"این فایل قبلاً با نام «{o['file']}» برای موتورسیکلت «{o['bike']}» ثبت شده است"}, 409)
         d.mkdir(parents=True, exist_ok=True)
         target.write_bytes(blob)
-        store.audit(bike, "افزودن فایل آزمون", {"file": name, "bytes": n, "sha256": hashlib.sha256(blob).hexdigest()})
-        return self.send_json({"ok": True, "bike": bike, "file": name})
+        store.audit(bike, "افزودن فایل آزمون", {"file": name, "bytes": n, "sha256": hashlib.sha256(blob).hexdigest(),
+                                                 "original": Path(q.get("name", "")).name, "test": test or None,
+                                                 "logger_mtime": q.get("mtime") or None}, q.get("user", ""))
+        ld = store.note_file_date(bike, name, q.get("mtime")) if q.get("mtime") else None
+        try:
+            quick = store.quick_check(bike, name, q.get("user", ""), test or None, ld)
+        except Exception as e:                       # بارگذاری انجام شده؛ فقط بررسی فوری ممکن نشد
+            quick = {"verdict": "pending", "reasons": [f"بررسی فوری انجام نشد: {e}"], "stops": [], "results": [], "device": []}
+        return self.send_json({"ok": True, "bike": bike, "file": name, "quick": quick})
 
 
 def lan_ips():
@@ -614,6 +633,10 @@ def main(open_browser=True):
     if store.load_settings().get("lan_access"):
         for ip in lan_ips():
             print(f"  آدرس گوشی (همان وای‌فای): http://{ip}:{port}/m")
+    from . import watch
+    watch.startup(VERSION)
+    if watch.conf():
+        print("  گزارش نظارتی: فعال")
     print("  برای بستن، این پنجره را ببندید (یا Ctrl+C)")
     print("=" * 64)
     if open_browser:

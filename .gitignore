@@ -19,3 +19,6 @@ TESTs
 
 ngrok_address.cfg
 ngrok.exe
+
+# گزارش نظارتی: رمز حساب ارسال و توکن تلگرام (فقط روی رایانه آزمایشگاه)
+watch.json

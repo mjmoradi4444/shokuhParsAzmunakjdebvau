@@ -99,5 +99,27 @@ from brake_app.sheet import sheet_html  # noqa: E402
 h = sheet_html("BIKE", {"brake_rear_type": "کاسه‌ای", "vmax": "118"})
 check("برگه کنار پیست: ترمز عقب کاسه‌ای ← بدون بخش خیس عقب، حداکثر سرعت چاپ می‌شود",
       h.count("کاسه‌ای است — آزمون خیس ندارد") == 2 and ">118<" in h)
+check("نوع آزمون کنار پیست: واژه‌های قرارداد جلوی نام فایل دستگاه می‌آید",
+      store.tagged_name("t0_f", "RUN___44.RUN") == "paye babar glo RUN___44.RUN" and store.tagged_name("", "x.RUN") == "x.RUN")
+from brake_app.slots import parse_name  # noqa: E402
+check("فایل نام‌گذاری‌شده با نوع آزمون درست تشخیص داده می‌شود",
+      parse_name(store.tagged_name("wet_l_r", "RUN___02.RUN"))["role"] == "wet_test" and
+      parse_name(store.tagged_name("fade_heat", "RUN___02.RUN"))["role"] == "fade_heat")
+import datetime as _d  # noqa: E402
+dc = store.device_checks({"meta": {"front_present": True, "rear_present": False}, "levels": {"front": 0.035, "front_live": True}},
+                         {"cal_front_gain": 2530.862}, ["front", "rear"], _d.datetime(2004, 1, 1))
+check("کنترل آمادگی دستگاه: کانال عقب ضبط‌نشده، لودسل صفرنشده و ساعت دیتالاگر شناخته می‌شود",
+      len(dc) == 3 and any(d["level"] == "error" for d in dc))
+from brake_app import watch  # noqa: E402
+_wc = watch.conf
+watch.conf = lambda: {"x": 1}
+watch._send_email = lambda *a: True
+watch._send_telegram = lambda *a: True
+watch.record("test", "B", "آزمون", "متن", "low"); watch.record("test", "B", "آزمون ۲", "متن", "low")
+ok1 = watch.verify()[0]
+_lg, _ = watch._paths(); _L = _lg.read_text(encoding="utf-8").splitlines()
+_lg.write_text("\n".join([_L[0].replace("متن", "متن دیگر")] + _L[1:]) + "\n", encoding="utf-8")
+check("دفتر رویدادهای نظارتی: سالم شناخته می‌شود و دست‌کاری یک سطر کشف می‌شود", ok1 and not watch.verify()[0])
+_lg.unlink(); watch.conf = _wc
 print(f"\n{sum(RES)} از {len(RES)} مورد درست")
 sys.exit(0 if all(RES) else 1)

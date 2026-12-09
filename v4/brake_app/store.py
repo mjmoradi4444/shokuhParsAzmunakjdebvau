@@ -233,6 +233,8 @@ def audit(bike, action, detail=None, user=""):
     rec = {"at": now(), "user": user, "action": action, "detail": detail, "version": VERSION}
     with open(_log_path(bike), "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    from . import watch               # گزارش مستقل نظارتی (اگر تنظیم شده باشد)
+    watch.on_audit(bike, action, detail, user)
 
 
 def read_audit(bike):
@@ -375,6 +377,27 @@ def integrity(bike, case, files, s):
                    "text": "همه فایل‌ها در محدوده پیست ضبط شده‌اند" if not far and not nogps
                    else (f"آزمون در «{site}» — " if site and far else "") +
                         f"{len(far)} فایل بیرون از پیست شکوهیه · {len(nogps)} فایل بدون GPS"})
+    # آمادگی دستگاه (ساعت دیتالاگر، کانال‌های نیرو، صفر لودسل)
+    dates = (case or {}).get("file_dates") or {}
+    dev_bad = []
+    for n, f in runs.items():
+        ld = None
+        if dates.get(n):
+            try:
+                ld = _dt.datetime.fromisoformat(dates[n])
+            except ValueError:
+                ld = None
+        if ld is None:          # فایلی که در ویندوز کپی شده: تاریخ خود فایل از حافظه دستگاه حفظ می‌شود
+            try:
+                ld = _dt.datetime.fromtimestamp((tests_dir(s) / bike / n).stat().st_mtime)
+            except OSError:
+                ld = None
+        for d in device_checks(f, s, None, ld):
+            dev_bad.append(n)
+            issues.append({"level": "warning", "where": "آمادگی دستگاه", "text": f"«{n}»: {d['text']}"})
+    checks.append({"name": "آمادگی دستگاه", "ok": not dev_bad,
+                   "text": "ساعت دستگاه، کانال‌های نیرو و صفر لودسل‌ها مشکلی نشان نمی‌دهند" if not dev_bad
+                   else f"{len(set(dev_bad))} فایل با هشدار آمادگی دستگاه"})
     # انتخاب دستی توقف
     ov = [(k, a) for k, a in (case.get("assign") or {}).items() if a and not a.get("auto")]
     from .slots import SLOT_BY_KEY
@@ -386,6 +409,167 @@ def integrity(bike, case, files, s):
                    "text": "همه توقف‌ها با قاعده ثابت سامانه انتخاب شده‌اند" if not ov
                    else f"{len(ov)} توقف دستی تغییر داده شده (در گزارش مدیر دیده می‌شود)"})
     return checks, issues
+
+
+# ---------------------------------------------------------------- نوع آزمون هنگام بارگذاری و آمادگی دستگاه
+# دیتالاگر فایل‌ها را RUN___01، RUN___02 … نام می‌گذارد؛ کارشناس کنار پیست نوع آزمون را انتخاب می‌کند
+# و همان واژه‌های قرارداد پیست جلوی نام فایل می‌آید تا تشخیص خودکار جایگاه‌ها مثل قبل کار کند.
+TEST_TYPES = [
+    ("t0_f", "آزمون پایه (نوع ۰) با بار — ترمز جلو", "paye babar glo", ["front"]),
+    ("t0_r", "آزمون پایه (نوع ۰) با بار — ترمز عقب", "paye babar aghab", ["rear"]),
+    ("t0_fr", "آزمون پایه (نوع ۰) با بار — جلو و عقب در یک فایل", "paye babar aghab glo", ["front", "rear"]),
+    ("comb", "ترمزگیری همزمان (ترکیبی)", "tarkibi", ["front", "rear"]),
+    ("dry_u_f", "ترمز خیس بدون بار — جلو — مرحله خشک", "khoshk bibar glo", ["front"]),
+    ("wet_u_f", "ترمز خیس بدون بار — جلو — مرحله خیس", "khis bibar glo", ["front"]),
+    ("dry_u_r", "ترمز خیس بدون بار — عقب — مرحله خشک", "khoshk bibar aghab", ["rear"]),
+    ("wet_u_r", "ترمز خیس بدون بار — عقب — مرحله خیس", "khis bibar aghab", ["rear"]),
+    ("dry_l_f", "ترمز خیس با بار — جلو — مرحله خشک", "khoshk babar glo", ["front"]),
+    ("wet_l_f", "ترمز خیس با بار — جلو — مرحله خیس", "khis babar glo", ["front"]),
+    ("dry_l_r", "ترمز خیس با بار — عقب — مرحله خشک", "khoshk babar aghab", ["rear"]),
+    ("wet_l_r", "ترمز خیس با بار — عقب — مرحله خیس", "khis babar aghab", ["rear"]),
+    ("fade_base", "اتلاف حرارت — آزمون پایه اولیه (جلو و عقب)", "paye etlaf", ["front", "rear"]),
+    ("fade_heat", "اتلاف حرارت — ۱۰ ترمز گرم‌کردن و پایه داغ", "etlaf aghab glo", ["front", "rear"]),
+]
+TEST_TYPE_BY_KEY = {t[0]: t for t in TEST_TYPES}
+TEST_GROUPS = {   # نتیجه‌هایی که هر نوع آزمون روی آن‌ها اثر دارد
+    "t0_f": ["t0_front_res"], "t0_r": ["t0_rear_res"], "t0_fr": ["t0_front_res", "t0_rear_res"], "comb": ["t0_comb_res"],
+    "dry_u_f": ["wet_u_f_res"], "wet_u_f": ["wet_u_f_res"], "dry_u_r": ["wet_u_r_res"], "wet_u_r": ["wet_u_r_res"],
+    "dry_l_f": ["wet_l_f_res"], "wet_l_f": ["wet_l_f_res"], "dry_l_r": ["wet_l_r_res"], "wet_l_r": ["wet_l_r_res"],
+    "fade_base": ["fade_f_res", "fade_r_res"], "fade_heat": ["fade_f_res", "fade_r_res"],
+}
+PASS_WORDS = ("تایید", "تأیید", "قبول", "قبولی")
+FAIL_WORDS = ("رد", "مردود")
+LOGGER_MIN_YEAR = 2020
+
+
+def tagged_name(test, name):
+    """نام فایل ذخیره‌شده: واژه‌های نوع آزمون + نام اصلی دستگاه (مثلاً «paye babar glo RUN___44.RUN»)."""
+    t = TEST_TYPE_BY_KEY.get(test or "")
+    if not t:
+        return name
+    return f"{t[2]} {name}"
+
+
+def note_file_date(bike, name, ms):
+    """تاریخ خود فایل روی حافظه دیتالاگر (از مرورگر) — برای کنترل ساعت دستگاه و مقایسه زمان‌ها."""
+    try:
+        d = _dt.datetime.fromtimestamp(int(ms) / 1000)
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None
+    case = load_case(bike)
+    case.setdefault("file_dates", {})[name] = d.isoformat(timespec="seconds")
+    save_case(case)
+    return d
+
+
+def device_checks(f, s, expect=None, logger_date=None):
+    """آمادگی دستگاه از روی یک فایل: کانال نیروی ترمز، صفر بودن لودسل، ساعت دیتالاگر."""
+    out = []
+    if f.get("error"):
+        return [{"level": "error", "text": f"فایل خوانده نشد: {f['error']}"}]
+    m, lv = f.get("meta") or {}, f.get("levels") or {}
+    fa = {"front": "جلو (دستی)", "rear": "عقب (پایی)"}
+    for side in ("front", "rear"):
+        present = m.get(f"{side}_present")
+        live = lv.get(f"{side}_live")
+        if expect and side in expect and present is False:
+            out.append({"level": "error", "text": f"کانال نیروی ترمز {fa[side]} اصلاً در این فایل ضبط نشده — "
+                                                   "سنسور وصل نبوده یا کانال در دیتالاگر خاموش است. پیش از تکرار، اتصال را درست کنید"})
+        elif expect and side in expect and present and not live:
+            out.append({"level": "warning", "text": f"در کانال نیروی ترمز {fa[side]} هیچ ترمزگیری دیده نشد — سنسور را بررسی کنید"})
+        base = lv.get(side)
+        gain = float(s.get(f"cal_{side}_gain") or 0)
+        if base and gain and base * gain > 40 and present is not False:
+            out.append({"level": "warning", "text": f"لودسل ترمز {fa[side]} صفر نیست: بدون ترمزگیری حدود {base * gain:.0f} نیوتن نشان می‌دهد — "
+                                                     "پیش از آزمون صفر/تنظیم شود؛ نیروی ثبت‌شده به همین اندازه خطا دارد"})
+    if logger_date is not None and logger_date.year < LOGGER_MIN_YEAR:
+        out.append({"level": "warning", "text": f"ساعت دیتالاگر تنظیم نیست (تاریخ فایل {logger_date:%Y-%m-%d}) — "
+                                                 "زمان آزمون قابل کنترل نیست؛ ساعت دستگاه را تنظیم کنید"})
+    return out
+
+
+def quick_check(bike, name, user="", test=None, logger_date=None):
+    """بررسی فوری یک فایل تازه کنار پیست: توقف‌ها، جایگاه‌هایی که پر کرد، نتیجه قبول/رد با دلیل."""
+    from .slots import SLOT_BY_KEY, GROUPS, BRAKE_FA
+    case, files, s = open_case(bike, user)
+    *_, r = evaluate(bike)
+    f = files.get(name) or {}
+    t = TEST_TYPE_BY_KEY.get(test or "")
+    vp, vb = float(s["vp"]), float(s.get("v_block", 8))
+    stops = [{"id": x["id"], "brake": BRAKE_FA.get(x["brake"], x["brake"]), "V": x["V"], "L": x["L"],
+              "mfdd": x["amfdd"], "valid": x["valid"], "issues": x["issues"],
+              "speed_ok": x["V"] is not None and abs(x["V"] - vp) <= vb} for x in f.get("stops", [])]
+    fed = [k for k, a in (case.get("assign") or {}).items() if a and a.get("file") == name]
+    fields = {x["key"]: x for x in r["fields"]}
+    rows, verdict = [], "pending"
+    want = TEST_GROUPS.get(test or "")
+    groups = []
+    for k in fed:
+        g = SLOT_BY_KEY[k][1]
+        rk = f"{k}_res" if g == "type0" else f"{g}_res"
+        if want is not None and rk not in want:
+            continue                      # این فایل برای آزمون دیگری هم کاندید بوده؛ فقط آزمون انتخاب‌شده گزارش می‌شود
+        if rk not in groups:
+            groups.append(rk)
+    bad = False
+    for rk in groups:
+        x = fields.get(rk)
+        if not x or not x.get("value"):
+            continue
+        val = x.get("value")
+        rows.append({"label": x["section"].split("—")[-1].strip() + " · " + x["label"], "value": val, "note": x.get("note", "")})
+        if val in FAIL_WORDS:
+            bad = True
+    if want is not None:
+        fed = [k for k in fed if (f"{k}_res" if SLOT_BY_KEY[k][1] == "type0" else f"{SLOT_BY_KEY[k][1]}_res") in want]
+    reasons = []
+    if not f:
+        verdict = "repeat"; reasons.append("فایل در پوشه این موتور پیدا نشد")
+    elif f.get("error"):
+        verdict = "repeat"; reasons.append(f"فایل خوانده نشد: {f['error']}")
+    elif not stops:
+        verdict = "repeat"; reasons.append("هیچ ترمزگیری کاملی در این فایل پیدا نشد")
+    elif not fed:
+        verdict = "repeat"
+        for x in stops:
+            why = list(x["issues"])
+            if not x["speed_ok"] and x["V"] is not None:
+                why.append(f"سرعت شروع ترمز {x['V']:.1f} km/h است؛ باید بین {vp - vb:g} و {vp + vb:g} باشد (Vp = {vp:g})")
+            if x["brake"] == "نامشخص":
+                why.append("معلوم نیست با کدام ترمز گرفته شده (نیروی ترمز در فایل دیده نشد)")
+            if why:
+                reasons.append(f"توقف {x['id']}: " + "؛ ".join(why))
+        if not reasons:
+            reasons.append("هیچ توقف این فایل به آزمونی نخورد — نوع آزمون انتخاب‌شده یا نام فایل را بررسی کنید")
+    elif bad:
+        verdict = "fail"
+        for rk in groups:
+            pre = rk[:-4]
+            if (fields.get(rk) or {}).get("value") not in FAIL_WORDS:
+                continue
+            side = pre.split("_")[-1]
+            val = lambda k: (fields.get(k) or {}).get("value")
+            if val(pre + "_minv") in FAIL_WORDS and val(pre + "_amfdd") is not None:
+                reasons.append(f"شتاب منفی (MFDD) {val(pre + '_amfdd')} m/s² کمتر از حداقل استاندارد {val('min_' + side) or '—'} m/s² است")
+            if val(pre + "_maxv") in FAIL_WORDS and val(pre + "_Lc") is not None:
+                reasons.append(f"مسافت توقف (تصحیح‌شده) {val(pre + '_Lc')} m بیشتر از حداکثر استاندارد {val('max_' + side) or '—'} m است")
+            for k, x in fields.items():
+                if k.startswith(pre + "_") and k not in (rk, pre + "_minv", pre + "_maxv") and x.get("value") in FAIL_WORDS:
+                    reasons.append(f"{x['label']}: {x['value']}" + (f" — {x['note']}" if x.get("note") else ""))
+        reasons.append("اگر ترمزگیری کامل نبوده، همین حالا تکرار کنید؛ اگر کامل بوده، ترمز موتورسیکلت مردود است")
+    elif rows and all(x["value"] in PASS_WORDS for x in rows):
+        verdict = "pass"
+    else:
+        verdict = "pending"
+    for i in r["issues"]:
+        if i["level"] == "error" and name in i.get("text", ""):
+            reasons.append(i["text"])
+    dev = device_checks(f, s, (t[3] if t else None), logger_date)
+    out = {"file": name, "test": t[1] if t else (f.get("tags") or {}).get("label", ""), "vp": vp, "stops": stops,
+           "slots": [SLOT_BY_KEY[k][2] for k in fed], "results": rows, "verdict": verdict, "reasons": reasons, "device": dev}
+    audit(bike, "بررسی فوری فایل کنار پیست", {"file": name, "verdict": verdict, "reasons": reasons,
+                                               "device": [d["text"] for d in dev]}, user)
+    return out
 
 
 def _hpa(v):
