@@ -305,3 +305,7 @@ table.ov-t td.src bdi{margin-top:0}
 @media (max-width:860px){.opts.cat button{flex:1 1 calc(50% - 6px)!important}}
 
 @media (max-width:860px){.toast{bottom:calc(92px + env(safe-area-inset-bottom));pointer-events:none;max-width:calc(100vw - 32px)}}
+/* دکمه ذخیره ثابت پایین صفحه اطلاعات روز آزمون */
+.savebar{position:sticky;bottom:12px;z-index:5;display:flex;justify-content:center;margin:16px 0 8px;pointer-events:none}
+.savebar .btn{pointer-events:auto;min-width:200px;box-shadow:0 8px 24px rgba(37,99,235,.35)}
+@media (max-width:820px){.savebar{bottom:84px}}

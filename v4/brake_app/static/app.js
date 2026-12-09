@@ -2,7 +2,7 @@
    سه کار کارشناس: ۱) دیدن نتایج  ۲) ثبت اطلاعات روز آزمون (کنار پیست با گوشی)  ۳) ثبت نهایی */
 const S = {bikes: [], bike: null, data: null, tab: "results", filter: "all", q: "", today: null,
            track: location.pathname === "/m", local: true};
-const TABS = [["results", "نتایج", "gauge"], ["info", "اطلاعات روز آزمون", "edit"], ["lock", "ثبت نهایی", "lock"]];
+const TABS = [["info", "اطلاعات روز آزمون", "edit"], ["results", "نتایج", "gauge"], ["lock", "ثبت نهایی", "lock"]];
 const isMobile = () => matchMedia("(max-width:860px)").matches;
 
 // ---------------------------------------------------------------- نام کارشناس
@@ -36,11 +36,11 @@ $("#modal").addEventListener("click", e => { if (e.target.id === "modal" || e.ta
 
 // ---------------------------------------------------------------- مسیرها
 function go(bike, tab) {
-  location.hash = bike ? "case=" + encodeURIComponent(bike) + "&tab=" + (tab || "results") : "";
+  location.hash = bike ? "case=" + encodeURIComponent(bike) + "&tab=" + (tab || "info") : "";
 }
 function readHash() {
   const h = new URLSearchParams(location.hash.slice(1));
-  S.bike = h.get("case"); S.tab = h.get("tab") || (S.track ? "info" : "results");
+  S.bike = h.get("case"); S.tab = h.get("tab") || "info";
 }
 window.addEventListener("hashchange", () => { readHash(); route(); });
 
@@ -129,8 +129,8 @@ function caseSteps(b) {
   const st = b.status || {}, s = bState(b);
   const info = st.manual_total ? (st.missing_manual ? "" : "done") : "";
   const steps = [
-    ["فایل‌های دستگاه", b.runs ? "done" : "", `${b.runs} فایل`],
     ["اطلاعات روز آزمون", s === "locked" ? "done" : info, st.manual_total ? `${st.manual_total - st.missing_manual} از ${st.manual_total}` : "—"],
+    ["فایل‌های دستگاه", b.runs ? "done" : "", `${b.runs} فایل`],
     ["ثبت نهایی", s === "locked" ? "done" : s === "bad" ? "bad" : "", s === "locked" ? "قفل" : "—"],
     ["فرم پرتال", b.portal ? "done" : "", b.portal ? "ارسال شد" : "—"]];
   const cur = steps.findIndex(x => x[1] !== "done");
@@ -182,8 +182,9 @@ function caseHeader() {
   const miss = manualFields().filter(f => f.status === "missing").length;
   const [t, c] = r.lock_valid ? ["ثبت نهایی شده", "ok"] : lk ? ["ثبت نهایی باطل شده", "err"] : r.ready ? ["آماده ثبت نهایی", "info"] : ["نیازمند تکمیل", "warn"];
   const ok1 = r.integrity.every(x => x.ok), off = !!S.data.offline;
-  const steps = [["results", "نتایج از فایل‌ها", off ? "" : ok1 ? "done" : "bad", off ? "نیاز به اتصال" : ok1 ? "کنترل‌ها سالم" : "نیازمند بررسی"],
-                 ["info", "اطلاعات روز آزمون", miss ? "" : "done", miss ? `${miss} مورد خالی` : "کامل"],
+  const nf = Object.keys(S.data.files || {}).length;
+  const steps = [["info", "اطلاعات روز آزمون", miss ? "" : "done", miss ? `${miss} مورد خالی` : "کامل"],
+                 ["results", "فایل‌ها و نتایج", off ? "" : !nf ? "" : ok1 ? "done" : "bad", off ? "نیاز به اتصال" : !nf ? "فایل RUN نیامده" : ok1 ? "کنترل‌ها سالم" : "نیازمند بررسی"],
                  ["lock", "ثبت نهایی", r.lock_valid ? "done" : lk ? "bad" : "", r.lock_valid ? "قفل شد" : r.ready ? "آماده" : "—"],
                  ["lock", "فرم پرتال", (S.data.case.portal_reports || []).length ? "done" : "", (S.data.case.portal_reports || []).length ? "ارسال شد" : "—"]];
   return `<div class="card">
@@ -340,8 +341,18 @@ function tabInfo() {
         <div class="entry-b">${list.filter(f => !fieldMeta(f.key).opt).map(f => fieldHtml(f, locked)).join("")}</div>
         ${list.some(f => fieldMeta(f.key).opt) ? `<div class="entry-b opt-row">${list.filter(f => fieldMeta(f.key).opt).map(f => fieldHtml(f, locked)).join("")}</div>` : ""}</div>`;
     }).join("")}
-    ${!locked && !miss ? `<div style="text-align:center;margin:18px 0"><button class="btn primary big" data-tab="lock">ادامه: ثبت نهایی</button></div>` : ""}
+    ${!locked ? `<div class="savebar"><button class="btn primary big" onclick="saveAllManual()">${ICON.check}ذخیره</button></div>` : ""}
+    ${!locked && !miss ? `<div style="text-align:center;margin:18px 0"><button class="btn big" data-tab="lock">ادامه: ثبت نهایی</button></div>` : ""}
     <div style="text-align:center;margin:6px 0 18px"><button class="btn" onclick="sheet(S.bike)">${ICON.clip}برگه چاپی کنار پیست</button></div>`;
+}
+async function saveAllManual() {
+  // هر عدد با خروج از خانه خودش ذخیره می‌شود؛ این دکمه برای اطمینان همه خانه‌های تغییرکرده را یک‌جا ذخیره می‌کند
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  const man = (S.data && S.data.case.manual) || {};
+  const els = [...document.querySelectorAll("[data-man]")].filter(el => String(man[el.dataset.man] ?? "") !== el.value.trim());
+  let ok = true;
+  for (const el of els) { if (!document.contains(el)) continue; ok = (await saveManual(el.dataset.man, el.value, el)) && ok; }
+  if (ok) toast(S.data.offline || !OFF.online ? "همه موارد در گوشی ذخیره شد — در وای‌فای/اینترنت خودکار ارسال می‌شود" : "همه موارد در سامانه ذخیره شد");
 }
 const STRUCT_KEYS = ["vmax", "category", "brake_front_type", "brake_rear_type", "brake_cbs"];
 function refreshInfoProgress(key) {
